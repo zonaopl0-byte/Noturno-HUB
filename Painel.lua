@@ -1,8 +1,16 @@
 --[[
     NOTURNO HUB - PAINEL PRINCIPAL
-    Versão: 0.9.11
+    Versão: 0.9.12
 
-    Alterações v0.9.11:
+    Alterações v0.9.12:
+    - A aba CONFIG agora salva/carrega também as configurações das extensões
+      (Farm, Troll, Combate). Elas se registram em getgenv().NoturnoExt;
+      se a extensão carregar depois do painel (ex.: Auto Load), as opções
+      ficam pendentes e são aplicadas assim que ela registrar
+    - Status mostra quais extensões foram salvas/carregadas
+    - Corrigido: a mensagem de "salva!/excluída" era sobrescrita na hora pelo "N configuracoes encontradas"
+
+    Herdado v0.9.11:
     - Botão flutuante (minimizado) usa a imagem "XMen" (asset 97701108506534),
       recortada em círculo com anel dourado; o "X" aparece só se a imagem não carregar
     - Para trocar a imagem, mude FLOATING_IMAGE_ID dentro do bloco do botão flutuante
@@ -29,7 +37,7 @@
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local HUB_VERSION = "0.9.11"
+local HUB_VERSION = "0.9.12"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -1704,9 +1712,21 @@ local function ConfigPath(name) return SaveFolder .. "/" .. name .. ".json" end
 local function SetSaveStatus(message) if SaveStatus and SaveStatus.Parent then SaveStatus.Text = "Status: " .. message end end
 
 local function MakeSnapshot()
-    local data = { Version = 1, Theme = CurrentTheme, Settings = {} }
+    local data = { Version = 2, Theme = CurrentTheme, Settings = {}, Extensions = {} }
     for key, value in pairs(Settings) do
         if type(value) == "boolean" or type(value) == "number" then data.Settings[key] = value end
+    end
+    -- ✅ EXTENSÕES: dados pendentes (extensão ainda não carregou) + extensões registradas agora
+    local env = (type(getgenv) == "function" and getgenv()) or _G
+    local reg = env.NoturnoExt
+    if type(reg) == "table" then
+        for extName, extData in pairs(reg.Pending or {}) do
+            if type(extData) == "table" then data.Extensions[extName] = extData end
+        end
+        for extName, entry in pairs(reg.Entries or {}) do
+            local ok, snap = pcall(entry.Get)
+            if ok and type(snap) == "table" then data.Extensions[extName] = snap end
+        end
     end
     return data
 end
@@ -1716,11 +1736,16 @@ local function SaveConfig(name)
     if not ok then SetSaveStatus(err); return false end
     name = CleanConfigName(name)
     if not name then SetSaveStatus("Digite um nome valido."); return false end
-    local encodedOk, contents = pcall(function() return HttpService:JSONEncode(MakeSnapshot()) end)
+    local snapshot = MakeSnapshot()
+    local encodedOk, contents = pcall(function() return HttpService:JSONEncode(snapshot) end)
     if not encodedOk then SetSaveStatus("Erro ao preparar configuracao."); return false end
     local writeOk, writeErr = pcall(writefile, ConfigPath(name), contents)
     if not writeOk then SetSaveStatus("Falha ao salvar: " .. tostring(writeErr)); return false end
-    SelectedConfig = name; SetSaveStatus("Configuracao '" .. name .. "' salva!")
+    SelectedConfig = name
+    local extNames = {}
+    for extName in pairs(snapshot.Extensions) do table.insert(extNames, extName) end
+    table.sort(extNames)
+    SetSaveStatus("Configuracao '" .. name .. "' salva!" .. (#extNames > 0 and (" Extensoes: " .. table.concat(extNames, ", ")) or ""))
     return true
 end
 
@@ -1756,11 +1781,35 @@ local function LoadConfig(name)
         end
     end
     if type(data.Theme) == "string" and Themes[data.Theme] then ApplyTheme(data.Theme) end
-    SelectedConfig = name; SetSaveStatus("'" .. name .. "' carregada!")
+    -- ✅ EXTENSÕES: aplica nas já carregadas; as demais ficam pendentes até se registrarem
+    local env = (type(getgenv) == "function" and getgenv()) or _G
+    env.NoturnoExt = env.NoturnoExt or { Entries = {}, Pending = {} }
+    local reg = env.NoturnoExt
+    local applied, waiting = {}, {}
+    if type(data.Extensions) == "table" then
+        for extName, extData in pairs(data.Extensions) do
+            if type(extData) == "table" then
+                local entry = reg.Entries[extName]
+                if entry and entry.Set then
+                    pcall(entry.Set, extData)
+                    reg.Pending[extName] = nil
+                    table.insert(applied, extName)
+                else
+                    reg.Pending[extName] = extData
+                    table.insert(waiting, extName)
+                end
+            end
+        end
+    end
+    table.sort(applied); table.sort(waiting)
+    local extra = ""
+    if #applied > 0 then extra = extra .. " Extensoes: " .. table.concat(applied, ", ") .. "." end
+    if #waiting > 0 then extra = extra .. " Aguardando: " .. table.concat(waiting, ", ") .. "." end
+    SelectedConfig = name; SetSaveStatus("'" .. name .. "' carregada!" .. extra)
     return true
 end
 
-local function RefreshConfigs()
+local function RefreshConfigs(keepStatus)
     local ok, err = EnsureSaveFolder()
     if not ok then SetSaveStatus(err); return end
     if ConfigList then
@@ -1785,7 +1834,7 @@ local function RefreshConfigs()
         end)
         entry.Size = UDim2.new(1, 0, 0, 27); entry.LayoutOrder = i
     end
-    SetSaveStatus(#found .. " configuracao(oes) encontrada(s).")
+    if not keepStatus then SetSaveStatus(#found .. " configuracao(oes) encontrada(s).") end
 end
 
 Create("TextLabel", { Size = UDim2.new(1,0,0,22), BackgroundTransparency = 1, Text = "💾 SALVAMENTO", TextColor3 = Theme.Text, TextSize = 12, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left }, ConfigRows)
@@ -1794,7 +1843,7 @@ ConfigNameBox = Create("TextBox", { Size = UDim2.new(1,-75,1,0), BackgroundColor
 Create("UICorner", { CornerRadius = UDim.new(0,7) }, ConfigNameBox)
 local btnSave = Create("TextButton", { Size = UDim2.new(0,70,1,0), Position = UDim2.new(1,-70,0,0), BackgroundColor3 = Color3.fromRGB(60,160,90), Text = "Salvar", TextColor3 = Color3.new(1,1,1), TextSize = 11, Font = Enum.Font.GothamBold }, inputRow)
 Create("UICorner", { CornerRadius = UDim.new(0,7) }, btnSave)
-btnSave.MouseButton1Click:Connect(function() SaveConfig(ConfigNameBox.Text); RefreshConfigs() end)
+btnSave.MouseButton1Click:Connect(function() SaveConfig(ConfigNameBox.Text); RefreshConfigs(true) end)
 
 ConfigListBtn = AddButton(ConfigRows, "Nenhuma config salva  ▼", function() RefreshConfigs(); ConfigList.Visible = not ConfigList.Visible end)
 ConfigList = Create("Frame", { Size = UDim2.new(1,-6,0,0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false }, ConfigRows)
@@ -1809,7 +1858,7 @@ AddButton(ConfigRows, "🗑  Excluir configuracao", function()
     local deleted, deleteErr = pcall(delfile, ConfigPath(name))
     if deleted then
         if SelectedConfig == name then SelectedConfig = nil end
-        SetSaveStatus("Configuracao excluida."); RefreshConfigs()
+        SetSaveStatus("Configuracao excluida."); RefreshConfigs(true)
     else SetSaveStatus("Falha ao excluir: " .. tostring(deleteErr)) end
 end)
 AddButton(ConfigRows, "⭐  Definir Auto Load", function()
