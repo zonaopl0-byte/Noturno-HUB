@@ -1,31 +1,34 @@
+NoturnoHub Farm 1.0.8.7
+ · LUA
 --[[
     NOTURNO HUB - EXTENSÃO: ABA FARM
-     Versão: 1.0.8.6
-     Base: 1.0.8.5
-
-     Novidades 1.0.8.6:
-       ✅ Mochila reseta no FIM da rodada (RoundEnd)
-       ✅ Mochila reseta no INÍCIO da rodada (RoundStart + CoinsStarted)
-       ✅ Morrer NA PARTIDA continua NÃO resetando (v1.0.8.4)
-
-     Herdado 1.0.8.5:
-       - ResetBag() no RoundEnd
-     Herdado 1.0.8.4:
-       - DeadButKeptBag (morte não reseta)
-     Herdado 1.0.8.1:
-       - Injeta versão no ABOUT (Indicador 4)
+     Versão: 1.0.8.7
+     Base: 1.0.8.6
+ 
+     Novidades 1.0.8.7 (autofarm reescrito com base no do xDTaraZ):
+       ✅ Moedas = peças filhas de CoinContainer que têm "CoinVisual"
+       ✅ "Collected" é lido no CoinVisual (antes lia na peça e nunca marcava)
+       ✅ Mapa achado como modelo do workspace com CoinContainer (ignora RegularLobby)
+       ✅ Chegada em 1.5 studs, espera 0.15s e ignora a moeda por 4s
+       ✅ Alvo preso há mais de 6s é ignorado (anti-travamento)
+       ✅ Freia perto da moeda (velocidade = min(velocidade, dist * 20))
+       ✅ Não foge do assassino se VOCÊ for o assassino
+       ✅ RoundActive não fica mais travado em "false" depois do fim da rodada
+ 
+     Herdado: mochila reseta no início/fim da rodada, morrer não reseta,
+              injeta versão no ABOUT (Indicador 4)
 ]]
-
+ 
 local HUB_NAME = "NOTURNO HUB"
-local EXT_VERSION = "1.0.8.6"
-
+local EXT_VERSION = "1.0.8.7"
+ 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-
+ 
 -- ============================================================
 -- PALETA
 -- ============================================================
@@ -55,7 +58,7 @@ local Themes = {
         Button = Color3.fromRGB(70,10,40), Track = Color3.fromRGB(180,40,90),
         Accent = Color3.fromRGB(255,105,180), Text = Color3.fromRGB(255,210,230) },
 }
-
+ 
 -- ============================================================
 -- DETECÇÃO
 -- ============================================================
@@ -65,7 +68,7 @@ if not ScreenGui then
     warn("[" .. HUB_NAME .. "] Hub não encontrado. Execute o hub primeiro.")
     return
 end
-
+ 
 local Main = ScreenGui:FindFirstChild("Main")
 local PagesContainer = Main and Main:FindFirstChild("PagesContainer")
 local FarmPage = PagesContainer and PagesContainer:FindFirstChild("FARM")
@@ -74,22 +77,22 @@ if not FarmPage then
     warn("[" .. HUB_NAME .. "] Aba FARM não encontrada.")
     return
 end
-
+ 
 for _, child in ipairs(FarmPage:GetChildren()) do
     if child.Name == "FarmExtensionMarker" or child.Name == "FarmDLC_Layout" then
         child:Destroy()
     end
 end
-
+ 
 local function Create(className, properties, parent)
     local obj = Instance.new(className)
     for k,v in pairs(properties) do obj[k] = v end
     obj.Parent = parent
     return obj
 end
-
+ 
 Create("Folder", { Name = "FarmExtensionMarker" }, FarmPage)
-
+ 
 -- ============================================================
 -- TEMA
 -- ============================================================
@@ -105,18 +108,18 @@ local function DetectThemeName()
     end
     return bestName
 end
-
+ 
 local CurrentThemeName = DetectThemeName()
 local Theme = Themes[CurrentThemeName] or Themes.Noturno
-
+ 
 local AllUIElements = {}
 local function Register(entry) table.insert(AllUIElements, entry) end
-
+ 
 local AboutCard = nil
 local AboutCardStroke = nil
 local AboutTitle = nil
 local AboutVersion = nil
-
+ 
 local function ApplyThemeToEntry(entry)
     local o = entry.Obj
     if not o or not o.Parent then return end
@@ -148,7 +151,7 @@ local function ApplyThemeToEntry(entry)
         o.TextColor3 = Theme.Text
     end
 end
-
+ 
 local function ReapplyTheme()
     for _, entry in ipairs(AllUIElements) do
         pcall(ApplyThemeToEntry, entry)
@@ -158,7 +161,7 @@ local function ReapplyTheme()
     if AboutTitle and AboutTitle.Parent then AboutTitle.TextColor3 = Theme.Text end
     if AboutVersion and AboutVersion.Parent then AboutVersion.TextColor3 = Theme.Accent end
 end
-
+ 
 -- ============================================================
 -- INJEÇÃO NO ABOUT
 -- ============================================================
@@ -169,7 +172,7 @@ local function FindAboutRows()
     if not AboutPage then return nil end
     return AboutPage:FindFirstChild("Rows")
 end
-
+ 
 local function FindEmptySlotInRows(rows)
     if not rows then return nil end
     local lines = {}
@@ -182,7 +185,7 @@ local function FindEmptySlotInRows(rows)
         end
     end
     table.sort(lines, function(a,b) return a.LayoutOrder < b.LayoutOrder end)
-
+ 
     for _, line in ipairs(lines) do
         for _, card in ipairs(line:GetChildren()) do
             if card:IsA("Frame") then
@@ -204,7 +207,7 @@ local function FindEmptySlotInRows(rows)
     end
     return nil
 end
-
+ 
 local function CreateAboutCard(rows)
     if not rows then return nil end
     local card = Create("Frame", {
@@ -217,14 +220,14 @@ local function CreateAboutCard(rows)
     local stroke = Create("UIStroke", { Color = Theme.Accent, Thickness = 1.2, Transparency = 0.5 }, card)
     return card, stroke
 end
-
+ 
 local function FillAboutCard(card, stroke)
     if not card or not card.Parent then return end
     for _, child in ipairs(card:GetChildren()) do
         if child:IsA("TextLabel") then child:Destroy() end
     end
     card:SetAttribute("InjectedBy", "Farm")
-
+ 
     AboutTitle = Create("TextLabel", {
         Size = UDim2.new(1,0,0,26),
         Position = UDim2.fromOffset(0,12),
@@ -235,7 +238,7 @@ local function FillAboutCard(card, stroke)
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Center
     }, card)
-
+ 
     AboutVersion = Create("TextLabel", {
         Size = UDim2.new(1,0,0,20),
         Position = UDim2.fromOffset(0,38),
@@ -246,11 +249,11 @@ local function FillAboutCard(card, stroke)
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Center
     }, card)
-
+ 
     AboutCard = card
     AboutCardStroke = stroke
 end
-
+ 
 local function InjectAboutVersion()
     local rows = FindAboutRows()
     if not rows then return end
@@ -278,7 +281,7 @@ local function InjectAboutVersion()
         end
     end
 end
-
+ 
 local function RemoveAboutInjection()
     if AboutCard and AboutCard.Parent then AboutCard:Destroy() end
     AboutCard = nil
@@ -286,7 +289,21 @@ local function RemoveAboutInjection()
     AboutTitle = nil
     AboutVersion = nil
 end
-
+ 
+-- ============================================================
+-- CONSTANTES DO FARM (valores do autofarm do xDTaraZ)
+-- ============================================================
+local FARM = {
+    Arrive = 1.5,         -- distância para considerar "chegou"
+    Brake = 20,           -- freia: velocidade = min(FarmSpeed, dist * Brake)
+    Settle = 0.15,        -- espera depois de chegar
+    SkipTime = 4,         -- segundos ignorando uma moeda já visitada
+    TargetTimeout = 6,    -- alvo preso há mais que isso é ignorado
+    SafetyRecheck = 0.4,  -- reavalia o assassino a cada X segundos
+    EndedBlock = 10,      -- segundos que "round encerrado" bloqueia o farm
+}
+local LOBBY_NAME = "RegularLobby"
+ 
 -- ============================================================
 -- HELPERS
 -- ============================================================
@@ -295,28 +312,46 @@ local function GetRoot(player)
     local char = p.Character
     return char and char:FindFirstChild("HumanoidRootPart")
 end
-
+ 
 local function GetHumanoid(player)
     local p = player or LocalPlayer
     local char = p.Character
     return char and char:FindFirstChildOfClass("Humanoid")
 end
-
-local function IsTargetStillValid(coin)
-    if not coin or not coin.Parent or not coin:IsA("BasePart") then return false end
-    if coin:GetAttribute("Collected") == true then return false end
-    return true
+ 
+local function HasKnife(player)
+    local char = player.Character
+    local backpack = player:FindFirstChild("Backpack")
+    return ((char and char:FindFirstChild("Knife"))
+        or (backpack and backpack:FindFirstChild("Knife"))) and true or false
 end
-
-local function GetCoinContainer()
+ 
+-- Mapa = modelo do workspace (que não é o lobby) com um CoinContainer dentro
+local function GetMap()
+    for _, child in ipairs(workspace:GetChildren()) do
+        if child:IsA("Model") and child.Name ~= LOBBY_NAME and child:FindFirstChild("CoinContainer") then
+            return child
+        end
+    end
     local map = workspace:FindFirstChild("Map")
+    if map and map:IsA("Model") and map:FindFirstChild("CoinContainer", true) then
+        return map
+    end
+    return nil
+end
+ 
+local function GetCoinContainer()
+    local map = GetMap()
     if map then
         local c = map:FindFirstChild("CoinContainer", true)
         if c then return c end
     end
-    return workspace:FindFirstChild("CoinContainer", true)
+    local lobby = workspace:FindFirstChild(LOBBY_NAME)
+    local c = workspace:FindFirstChild("CoinContainer", true)
+    if c and not (lobby and c:IsDescendantOf(lobby)) then return c end
+    return nil
 end
-
+ 
 local function HasRoundTool()
     local char = LocalPlayer.Character
     local backpack = LocalPlayer:FindFirstChild("Backpack")
@@ -326,13 +361,13 @@ local function HasRoundTool()
         or (backpack and backpack:FindFirstChild("Gun"))
     return hasKnife or hasGun
 end
-
+ 
 local function IsNearMap(root)
-    local map = workspace:FindFirstChild("Map")
-    if not map or not map:IsA("Model") then return false end
+    local map = GetMap()
+    if not map then return false end
     local ok, cframe, size = pcall(function() return map:GetBoundingBox() end)
     local mapCFrame, mapSize
-    if ok and type(cframe) == "CFrame" and typeof(size) == "Vector3" then
+    if ok and typeof(cframe) == "CFrame" and typeof(size) == "Vector3" then
         mapCFrame, mapSize = cframe, size
     else
         local primary = map.PrimaryPart or map:FindFirstChildWhichIsA("BasePart", true)
@@ -344,9 +379,10 @@ local function IsNearMap(root)
     local radius = math.max(mapSize.X, mapSize.Y, mapSize.Z) / 2
     return dist < radius + 100
 end
-
+ 
 local RoundActive = nil
-
+local RoundEndedAt = 0
+ 
 local function IsInActiveRound()
     local hum = GetHumanoid()
     if not hum or hum.Health <= 0 then
@@ -360,7 +396,8 @@ local function IsInActiveRound()
     if not container then
         return false, "fora de partida"
     end
-    if RoundActive == false then
+    -- "round encerrado" só bloqueia por alguns segundos (evita travar para sempre)
+    if RoundActive == false and os.clock() - RoundEndedAt < FARM.EndedBlock then
         return false, "round encerrado"
     end
     if RoundActive == true then
@@ -374,14 +411,14 @@ local function IsInActiveRound()
     end
     return false, "aguardando início da rodada"
 end
-
+ 
 -- ============================================================
 -- NOCLIP FARM
 -- ============================================================
 local FarmNoclipActive = false
 local FarmNoclipSaved = {}
 local FarmNoclipConn = nil
-
+ 
 local function ApplyFarmNoclip()
     local char = LocalPlayer.Character
     if not char then return end
@@ -394,7 +431,7 @@ local function ApplyFarmNoclip()
         end
     end
 end
-
+ 
 local function RestoreFarmNoclip()
     for part, original in pairs(FarmNoclipSaved) do
         if part and part.Parent then
@@ -403,7 +440,7 @@ local function RestoreFarmNoclip()
     end
     table.clear(FarmNoclipSaved)
 end
-
+ 
 local function StartFarmNoclip()
     if FarmNoclipActive then return end
     FarmNoclipActive = true
@@ -416,7 +453,7 @@ local function StartFarmNoclip()
     end)
     ApplyFarmNoclip()
 end
-
+ 
 local function StopFarmNoclip()
     if not FarmNoclipActive then return end
     FarmNoclipActive = false
@@ -426,7 +463,7 @@ local function StopFarmNoclip()
     end
     RestoreFarmNoclip()
 end
-
+ 
 local function SyncFarmNoclip(shouldBeOn)
     if shouldBeOn and not FarmNoclipActive then
         StartFarmNoclip()
@@ -434,7 +471,7 @@ local function SyncFarmNoclip(shouldBeOn)
         StopFarmNoclip()
     end
 end
-
+ 
 -- ============================================================
 -- ESTADO
 -- ============================================================
@@ -443,7 +480,11 @@ local FarmState = {
     Velocity = nil,
     Attachment = nil,
     Target = nil,
-    Waiting = false,
+    TargetSince = 0,
+    WaitUntil = 0,
+    LastSafetyCheck = 0,
+    Skipped = {},          -- [moeda] = os.clock() da última visita
+    UsesVisual = false,    -- este mapa usa CoinVisual nas moedas?
     BagCurrent = 0,
     BagMaximum = 0,
     ResetUsedThisRound = false,
@@ -452,7 +493,7 @@ local FarmState = {
     InRound = false,
     DeadButKeptBag = false,
 }
-
+ 
 local FarmSettings = {
     AutoFarm = false,
     FarmSpeed = 22,
@@ -460,13 +501,13 @@ local FarmSettings = {
     MurdererRadius = 30,
     ResetWhenFull = false,
 }
-
+ 
 local FarmUI = {
     StatusLabel = nil,
     BagTitle = nil,
     BagFill = nil,
 }
-
+ 
 -- ============================================================
 -- SINAIS
 -- ============================================================
@@ -476,7 +517,7 @@ local CoinCollected = Gameplay and Gameplay:FindFirstChild("CoinCollected")
 local CoinsStarted = Gameplay and Gameplay:FindFirstChild("CoinsStarted")
 local RoundStart = Gameplay and Gameplay:FindFirstChild("RoundStart")
 local RoundEnd = Gameplay and Gameplay:FindFirstChild("RoundEnd")
-
+ 
 -- ============================================================
 -- LÓGICA
 -- ============================================================
@@ -487,7 +528,7 @@ local function SetFarmStatus(text)
         FarmUI.StatusLabel.Text = "Status: " .. text
     end
 end
-
+ 
 local function UpdateBagDisplay()
     local title = FarmUI.BagTitle
     local fill = FarmUI.BagFill
@@ -510,68 +551,103 @@ local function UpdateBagDisplay()
     elseif pct >= 0.75 then fill.BackgroundColor3 = Color3.fromRGB(255,170,50)
     else fill.BackgroundColor3 = Color3.fromRGB(100,255,130) end
 end
-
+ 
 local function ResetBag()
     FarmState.BagCurrent = 0
     FarmState.BagMaximum = 0
     FarmState.ResetUsedThisRound = false
     FarmState.StealCount = 0
     FarmState.DeadButKeptBag = false
+    FarmState.Skipped = {}
+    FarmState.UsesVisual = false
     UpdateBagDisplay()
 end
-
+ 
 local function IsBagFull()
     return FarmState.BagMaximum > 0 and FarmState.BagCurrent >= FarmState.BagMaximum
 end
-
-local function IsCoinPart(p)
-    if not p or not p.Parent or not p:IsA("BasePart") then return false end
-    if p:GetAttribute("Collected") == true then return false end
-    return true
+ 
+-- Moeda viva: o "Collected" fica no CoinVisual (como no autofarm do xDTaraZ).
+-- Mapas sem CoinVisual caem no atributo da própria peça.
+local function IsCoinAlive(coin)
+    if not coin or not coin.Parent or not coin:IsA("BasePart") then return false end
+    if coin:GetAttribute("Collected") == true then return false end
+    local visual = coin:FindFirstChild("CoinVisual")
+    if visual then
+        return visual:GetAttribute("Collected") ~= true
+    end
+    return not FarmState.UsesVisual
 end
-
+ 
+local function CoinList(container)
+    local list = {}
+    for _, c in ipairs(container:GetChildren()) do
+        if c:IsA("BasePart") then table.insert(list, c) end
+    end
+    if #list == 0 then
+        -- mapa com moedas aninhadas
+        for _, c in ipairs(container:GetDescendants()) do
+            if c:IsA("BasePart") and c.Name ~= "CoinVisual" then table.insert(list, c) end
+        end
+    end
+    return list
+end
+ 
 local function GetMurdererRoot()
+    if HasKnife(LocalPlayer) then return nil end -- se você é o assassino, não precisa fugir
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer then
+        if p ~= LocalPlayer and HasKnife(p) then
             local char = p.Character
-            local backpack = p:FindFirstChild("Backpack")
-            local hasKnife = (char and char:FindFirstChild("Knife"))
-                or (backpack and backpack:FindFirstChild("Knife"))
-            if hasKnife then
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if root and hum and hum.Health > 0 then return root end
-            end
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if root and hum and hum.Health > 0 then return root end
         end
     end
     return nil
 end
-
+ 
 local function PickFarmTarget()
     local root = GetRoot()
     if not root then return nil end
     local container = GetCoinContainer()
     if not container then return nil end
+ 
+    local list = CoinList(container)
+    if not FarmState.UsesVisual then
+        for _, c in ipairs(list) do
+            if c:FindFirstChild("CoinVisual") then
+                FarmState.UsesVisual = true
+                break
+            end
+        end
+    end
+ 
     local murdererRoot = FarmSettings.AvoidMurderer and GetMurdererRoot() or nil
+    local now = os.clock()
     local best, bestDist = nil, math.huge
     local safest, safestDist = nil, -math.huge
-    for _, coin in ipairs(container:GetDescendants()) do
-        if IsCoinPart(coin) then
-            local dMe = (coin.Position - root.Position).Magnitude
-            if murdererRoot then
-                local dMur = (coin.Position - murdererRoot.Position).Magnitude
-                if dMur > safestDist then safest, safestDist = coin, dMur end
-                if dMur > FarmSettings.MurdererRadius and dMe < bestDist then
+ 
+    for _, coin in ipairs(list) do
+        if IsCoinAlive(coin) then
+            local skippedAt = FarmState.Skipped[coin]
+            local skipped = skippedAt and (now - skippedAt) < FARM.SkipTime
+            if not skipped then
+                local dMe = (coin.Position - root.Position).Magnitude
+                if murdererRoot then
+                    local dMur = (coin.Position - murdererRoot.Position).Magnitude
+                    if dMur > safestDist then safest, safestDist = coin, dMur end
+                    if dMur > FarmSettings.MurdererRadius and dMe < bestDist then
+                        best, bestDist = coin, dMe
+                    end
+                elseif dMe < bestDist then
                     best, bestDist = coin, dMe
                 end
-            elseif dMe < bestDist then
-                best, bestDist = coin, dMe
             end
         end
     end
     return best or safest
 end
-
+ 
 local function StopFarm()
     if FarmState.Conn then
         pcall(function() FarmState.Conn:Disconnect() end)
@@ -586,28 +662,28 @@ local function StopFarm()
         FarmState.Attachment = nil
     end
     FarmState.Target = nil
-    FarmState.Waiting = false
+    FarmState.WaitUntil = 0
     StopFarmNoclip()
 end
-
+ 
 local function StartFarm()
     if FarmState.Conn then return end
     if not FarmSettings.AutoFarm then return end
-
+ 
     local inRound, reason = IsInActiveRound()
     if not inRound then
         SetFarmStatus("aguardando entrar em partida (" .. reason .. ")")
         return
     end
-
+ 
     local root = GetRoot()
     local hum = GetHumanoid()
     if not root or not hum or hum.Health <= 0 then return end
-
+ 
     FarmState.Attachment = Instance.new("Attachment")
     FarmState.Attachment.Name = "__FarmAttachment"
     FarmState.Attachment.Parent = root
-
+ 
     FarmState.Velocity = Instance.new("LinearVelocity")
     FarmState.Velocity.Name = "__FarmVelocity"
     FarmState.Velocity.Attachment0 = FarmState.Attachment
@@ -617,10 +693,10 @@ local function StartFarm()
     FarmState.Velocity.VectorVelocity = Vector3.zero
     FarmState.Velocity.Enabled = false
     FarmState.Velocity.Parent = root
-
+ 
     FarmState.Conn = RunService.Heartbeat:Connect(function()
         if not FarmSettings.AutoFarm then StopFarm(); return end
-
+ 
         local inRound2, reason2 = IsInActiveRound()
         if not inRound2 then
             if FarmState.Velocity and FarmState.Velocity.Enabled then
@@ -628,11 +704,10 @@ local function StartFarm()
             end
             SyncFarmNoclip(false)
             FarmState.Target = nil
-            FarmState.Waiting = false
             SetFarmStatus("aguardando entrar em partida (" .. reason2 .. ")")
             return
         end
-
+ 
         local currentRoot = GetRoot()
         local currentHum = GetHumanoid()
         if not currentRoot or not currentHum or currentHum.Health <= 0 then
@@ -640,12 +715,12 @@ local function StartFarm()
             SetFarmStatus("personagem morto, farm parado")
             return
         end
-
+ 
         if not FarmState.Velocity or not FarmState.Velocity.Parent then
             StopFarm()
             return
         end
-
+ 
         if IsBagFull() then
             if FarmState.Velocity.Enabled then FarmState.Velocity.Enabled = false end
             SyncFarmNoclip(false)
@@ -654,66 +729,82 @@ local function StartFarm()
                and not FarmState.ResetUsedThisRound then
                 FarmState.ResetUsedThisRound = true
                 StopFarm()
-                task.wait(0.5)
-                if currentHum.Parent and currentHum.Health > 0 then
-                    pcall(function() currentHum.Health = 0 end)
-                end
+                task.spawn(function()
+                    task.wait(0.5)
+                    if currentHum.Parent and currentHum.Health > 0 then
+                        pcall(function() currentHum.Health = 0 end)
+                    end
+                end)
             end
             return
         end
-
-        if FarmState.Target and not IsTargetStillValid(FarmState.Target) then
+ 
+        local now = os.clock()
+ 
+        -- moeda sumiu / foi coletada por outro jogador
+        if FarmState.Target and not IsCoinAlive(FarmState.Target) then
             FarmState.Target = nil
-            FarmState.Waiting = false
             FarmState.StealCount = FarmState.StealCount + 1
             SetFarmStatus(string.format("moeda roubada! retargetando... (%d)", FarmState.StealCount))
         end
-
-        if FarmState.Waiting then
+ 
+        -- alvo preso há muito tempo: ignora e escolhe outro
+        if FarmState.Target and now - FarmState.TargetSince > FARM.TargetTimeout then
+            FarmState.Skipped[FarmState.Target] = now
+            FarmState.Target = nil
+        end
+ 
+        -- reavalia o assassino de tempos em tempos
+        if FarmState.Target and FarmSettings.AvoidMurderer
+           and now - FarmState.LastSafetyCheck > FARM.SafetyRecheck then
+            FarmState.LastSafetyCheck = now
+            local mur = GetMurdererRoot()
+            if mur and (FarmState.Target.Position - mur.Position).Magnitude < FarmSettings.MurdererRadius then
+                FarmState.Target = nil
+            end
+        end
+ 
+        -- pausa curta depois de chegar numa moeda
+        if now < FarmState.WaitUntil then
             if FarmState.Velocity.Enabled then FarmState.Velocity.Enabled = false end
             SyncFarmNoclip(false)
             return
         end
-
+ 
         if not FarmState.Target then
             FarmState.Target = PickFarmTarget()
+            FarmState.TargetSince = now
         end
-
+ 
         if not FarmState.Target then
             if FarmState.Velocity.Enabled then FarmState.Velocity.Enabled = false end
             SyncFarmNoclip(false)
             SetFarmStatus("livre — pode andar (aguardando moeda)")
             return
         end
-
+ 
         local delta = FarmState.Target.Position - currentRoot.Position
         local dist = delta.Magnitude
-
-        if dist <= 0.5 then
+ 
+        if dist <= FARM.Arrive then
             if FarmState.Velocity.Enabled then FarmState.Velocity.Enabled = false end
             SyncFarmNoclip(false)
+            FarmState.Skipped[FarmState.Target] = now
             FarmState.Target = nil
-            FarmState.Waiting = true
+            FarmState.WaitUntil = now + FARM.Settle
             SetFarmStatus("coletando...")
-            task.spawn(function()
-                task.wait(0.2)
-                FarmState.Waiting = false
-            end)
             return
         end
-
+ 
         SyncFarmNoclip(true)
-
-        local spd = FarmSettings.FarmSpeed
-        if dist < 3 then
-            spd = math.max(4, math.min(spd, dist * 8))
-        end
+ 
+        local spd = math.min(FarmSettings.FarmSpeed, dist * FARM.Brake)
         FarmState.Velocity.VectorVelocity = delta.Unit * spd
         if not FarmState.Velocity.Enabled then FarmState.Velocity.Enabled = true end
         SetFarmStatus("farmando...")
     end)
 end
-
+ 
 -- ============================================================
 -- UI HELPERS
 -- ============================================================
@@ -728,7 +819,7 @@ local function AddHeader(parent, text, order)
     Register({ Type = "Header", Obj = lbl })
     return lbl
 end
-
+ 
 local function AddDivider(parent, order)
     local line = Create("Frame", {
         Size = UDim2.new(1, 0, 0, 1),
@@ -738,7 +829,7 @@ local function AddDivider(parent, order)
     Register({ Type = "Divider", Obj = line })
     return line
 end
-
+ 
 local function AddToggle(parent, title, initial, callback, order)
     local row = Create("Frame", {
         Size = UDim2.new(1,0,0,34), BackgroundColor3 = Theme.Button,
@@ -787,7 +878,7 @@ local function AddToggle(parent, title, initial, callback, order)
     Register({ Type = "ToggleRow", Obj = row, Label = label, Track = track })
     return { Row = row, SetState = updateVisual }
 end
-
+ 
 local function AddSlider(parent, title, setting, min, max, step, order)
     local frame = Create("Frame", {
         Name = "SliderContainer", Size = UDim2.new(1,0,0,55),
@@ -858,7 +949,7 @@ local function AddSlider(parent, title, setting, min, max, step, order)
     Update(FarmSettings[setting])
     return frame
 end
-
+ 
 local function AddBagProgress(parent, order)
     local frame = Create("Frame", {
         Name = "BagProgress", Size = UDim2.new(1, 0, 0, 58),
@@ -890,7 +981,7 @@ local function AddBagProgress(parent, order)
     Register({ Type = "BagProgress", Obj = frame, Title = title, Bg = bg })
     return frame
 end
-
+ 
 -- ============================================================
 -- LAYOUT
 -- ============================================================
@@ -901,7 +992,7 @@ local LayoutFrame = Create("Frame", {
     BackgroundTransparency = 1,
     LayoutOrder = 200,
 }, FarmPage:FindFirstChild("Rows") or FarmPage)
-
+ 
 local Col = Create("Frame", {
     Size = UDim2.new(1,0,0,0),
     AutomaticSize = Enum.AutomaticSize.Y,
@@ -911,18 +1002,19 @@ Create("UIListLayout", {
     Padding = UDim.new(0,8),
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, Col)
-
+ 
 -- ============================================================
 -- INJEÇÃO
 -- ============================================================
 AddHeader(Col, "💰 AUTO FARM", 1)
-
+ 
 AddToggle(Col, "Auto Farm Coins", false, function(state)
     FarmSettings.AutoFarm = state
     if state then
         FarmState.ResetUsedThisRound = false
         FarmState.Target = nil
-        FarmState.Waiting = false
+        FarmState.WaitUntil = 0
+        FarmState.Skipped = {}
         FarmState.StealCount = 0
         SetFarmStatus("AutoFarm ativado")
         StartFarm()
@@ -931,31 +1023,31 @@ AddToggle(Col, "Auto Farm Coins", false, function(state)
         SetFarmStatus("AutoFarm desativado")
     end
 end, 2)
-
+ 
 AddSlider(Col, "Velocidade do Farm", "FarmSpeed", 5, 50, 1, 3)
-
+ 
 AddDivider(Col, 4)
-
+ 
 AddBagProgress(Col, 5)
-
+ 
 AddDivider(Col, 6)
-
+ 
 AddHeader(Col, "🛡 SEGURANÇA", 7)
-
+ 
 AddToggle(Col, "Evitar Assassino", FarmSettings.AvoidMurderer, function(state)
     FarmSettings.AvoidMurderer = state
 end, 8)
-
+ 
 AddSlider(Col, "Distância Segura", "MurdererRadius", 10, 100, 5, 9)
-
+ 
 AddDivider(Col, 10)
-
+ 
 AddToggle(Col, "Reset quando Mochila Cheia", FarmSettings.ResetWhenFull, function(state)
     FarmSettings.ResetWhenFull = state
 end, 11)
-
+ 
 AddDivider(Col, 12)
-
+ 
 FarmUI.StatusLabel = Create("TextLabel", {
     Size = UDim2.new(1,0,0,30),
     BackgroundTransparency = 1,
@@ -966,7 +1058,7 @@ FarmUI.StatusLabel = Create("TextLabel", {
     LayoutOrder = 13,
 }, Col)
 Register({ Type = "Status", Obj = FarmUI.StatusLabel })
-
+ 
 -- ============================================================
 -- SINAIS
 -- ============================================================
@@ -975,7 +1067,7 @@ local function TrackConn(conn)
     table.insert(SignalConns, conn)
     return conn
 end
-
+ 
 if CoinCollected and CoinCollected:IsA("RemoteEvent") then
     TrackConn(CoinCollected.OnClientEvent:Connect(function(_, cur, max)
         cur = tonumber(cur); max = tonumber(max)
@@ -989,7 +1081,7 @@ if CoinCollected and CoinCollected:IsA("RemoteEvent") then
         end
     end))
 end
-
+ 
 local function OnRoundReset()
     ResetBag()
     FarmState.InRound = true
@@ -1001,16 +1093,16 @@ local function OnRoundReset()
         end)
     end
 end
-
--- ✅ INÍCIO da rodada — reseta via CoinsStarted
+ 
+-- INÍCIO da rodada — via CoinsStarted
 if CoinsStarted and CoinsStarted:IsA("RemoteEvent") then
     TrackConn(CoinsStarted.OnClientEvent:Connect(function()
         RoundActive = true
         OnRoundReset()
     end))
 end
-
--- ✅ INÍCIO da rodada — reseta via RoundStart também
+ 
+-- INÍCIO da rodada — via RoundStart
 if RoundStart and RoundStart:IsA("RemoteEvent") then
     TrackConn(RoundStart.OnClientEvent:Connect(function()
         RoundActive = true
@@ -1020,19 +1112,20 @@ if RoundStart and RoundStart:IsA("RemoteEvent") then
         FarmState.StealCount = 0
     end))
 end
-
--- ✅ FIM da rodada — reseta via RoundEnd
+ 
+-- FIM da rodada — via RoundEnd
 if RoundEnd and RoundEnd:IsA("RemoteEvent") then
     TrackConn(RoundEnd.OnClientEvent:Connect(function()
         RoundActive = false
+        RoundEndedAt = os.clock()
         FarmState.InRound = false
         StopFarm()
         ResetBag()
         SetFarmStatus("partida encerrada — mochila resetada")
     end))
 end
-
--- ✅ Morrer NA PARTIDA continua NÃO resetando
+ 
+-- Morrer NA PARTIDA não reseta a mochila
 TrackConn(LocalPlayer.CharacterAdded:Connect(function()
     StopFarmNoclip()
     if FarmState.InRound and FarmState.BagCurrent > 0 then
@@ -1040,7 +1133,7 @@ TrackConn(LocalPlayer.CharacterAdded:Connect(function()
         print("[Farm] Morreu na partida — mochila mantida:", FarmState.BagCurrent, "/", FarmState.BagMaximum)
     end
     FarmState.Target = nil
-    FarmState.Waiting = false
+    FarmState.WaitUntil = 0
     UpdateBagDisplay()
     StopFarm()
     task.wait(1)
@@ -1051,12 +1144,16 @@ TrackConn(LocalPlayer.CharacterAdded:Connect(function()
         end
     end
 end))
-
+ 
 -- ============================================================
 -- MONITOR
 -- ============================================================
 task.spawn(function()
     while ScreenGui.Parent and FarmPage.Parent do
+        -- sem mapa carregado = rodada acabou de vez; libera a detecção da próxima
+        if not GetMap() then
+            RoundActive = nil
+        end
         if FarmSettings.AutoFarm and not FarmState.Conn then
             local inRound = IsInActiveRound()
             if inRound then
@@ -1067,7 +1164,7 @@ task.spawn(function()
     end
     StopFarm()
 end)
-
+ 
 -- ============================================================
 -- INJETA NO ABOUT
 -- ============================================================
@@ -1075,7 +1172,7 @@ task.spawn(function()
     task.wait(0.8)
     pcall(InjectAboutVersion)
 end)
-
+ 
 task.spawn(function()
     while ScreenGui.Parent do
         pcall(function()
@@ -1090,7 +1187,7 @@ task.spawn(function()
         task.wait(3)
     end
 end)
-
+ 
 -- ============================================================
 -- TEMA
 -- ============================================================
@@ -1107,7 +1204,7 @@ task.spawn(function()
         task.wait(2)
     end
 end)
-
+ 
 -- ============================================================
 -- CLEANUP
 -- ============================================================
@@ -1122,7 +1219,8 @@ ScreenGui.AncestryChanged:Connect(function()
         pcall(RemoveAboutInjection)
     end
 end)
-
+ 
 print("[" .. HUB_NAME .. "] Extensão FARM v" .. EXT_VERSION .. " | Tema: " .. CurrentThemeName)
 print("[About] Versão do Farm injetada no Indicador 4")
-print("[Bag] Reseta no FIM e no INÍCIO de cada rodada")
+print("[Farm] Autofarm baseado no do xDTaraZ (CoinVisual, chegada 1.5, skip 4s)")
+ 
