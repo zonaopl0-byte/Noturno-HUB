@@ -1,7 +1,10 @@
 --[[
     NOTURNO HUB - EXTENSÃO: ABA FARM
-     Versão: 1.0.8.8
-     Base: 1.0.8.7
+     Versão: 1.0.8.9
+     Base: 1.0.8.8
+
+     Novidades 1.0.8.9:
+       ✅ Paleta "Noturno X-Men" (tema padrão do painel v0.9.9)
 
      Novidades 1.0.8.8 (integração com o painel v0.9.8):
        ✅ Espera o painel terminar de montar a aba FARM (até 60s) antes de injetar
@@ -25,7 +28,7 @@
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local EXT_VERSION = "1.0.8.8"
+local EXT_VERSION = "1.0.8.9"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -38,6 +41,9 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 -- PALETA
 -- ============================================================
 local Themes = {
+    ["Noturno X-Men"] = { Main = Color3.fromRGB(12,14,34), Header = Color3.fromRGB(120,24,44),
+        Button = Color3.fromRGB(24,30,76), Track = Color3.fromRGB(54,66,150),
+        Accent = Color3.fromRGB(255,208,48), Text = Color3.fromRGB(228,234,255) },
     Noturno = { Main = Color3.fromRGB(28,22,40), Header = Color3.fromRGB(58,38,92),
         Button = Color3.fromRGB(48,36,72), Track = Color3.fromRGB(90,70,130),
         Accent = Color3.fromRGB(160,120,255), Text = Color3.fromRGB(235,225,255) },
