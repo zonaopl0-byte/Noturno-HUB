@@ -1,9 +1,12 @@
 --[[
     NOTURNO HUB - EXTENSÃO: ABA COMBATE
-     Versão: 0.2.9.2
+     Versão: 0.2.9.3
      Requer: NOTURNO HUB v0.9.6+ já carregado
 
-     Novidades v0.2.9.2:
+     Novidades v0.2.9.3:
+       ✅ Todas as opções (toggles e sliders) salvas/carregadas pela aba CONFIG do painel (v0.9.12+)
+
+     Herdado v0.2.9.2:
        ✅ Paleta "Noturno X-Men" (tema padrão do painel v0.9.9+)
        ✅ EXT_VERSION corrigida (o ABOUT mostrava 0.2.9 mesmo com o cabeçalho em 0.2.9.1)
 
@@ -19,7 +22,7 @@
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local EXT_VERSION = "0.2.9.2"
+local EXT_VERSION = "0.2.9.3"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -799,6 +802,9 @@ end
 -- ============================================================
 -- UI HELPERS
 -- ============================================================
+-- registro dos controles por título (usado pelo sistema de salvamento)
+local ControlsByTitle = {}
+
 local function AddHeader(parent, text, order)
     local lbl = Create("TextLabel", {
         Size = UDim2.new(1,0,0,20), BackgroundTransparency = 1,
@@ -856,6 +862,7 @@ local function AddToggle(parent, title, initial, callback, order)
         callback(newState)
     end)
     Register({ Type = "ToggleRow", Obj = row, Label = label, Track = track })
+    ControlsByTitle[title] = { Set = function(value) updateVisual(value); callback(value) end }
     return {
         Row = row, SetState = updateVisual,
         Lock = function() hitbox.Active = false; row.BackgroundTransparency = 0.4 end,
@@ -926,6 +933,7 @@ local function AddSlider(parent, title, initial, min, max, step, callback, order
     table.insert(CombatConnections, ic)
     table.insert(CombatConnections, ie)
     Register({ Type = "Slider", Obj = frame, Label = label, Bar = bar, Fill = fill })
+    ControlsByTitle[title] = { Set = setValue }
     return frame
 end
 
@@ -1122,6 +1130,50 @@ AddToggle(RightCol, "🔪 Botão Flutuante Kill All", false, function(state)
     elseif FloatingBtnKill then FloatingBtnKill:Destroy(); FloatingBtnKill = nil end
 end, 7)
 
+-- ✅ REGISTRO NO SISTEMA DE SALVAMENTO DO PAINEL (aba CONFIG)
+local CombatExtEntry = nil
+do
+    local env = (type(getgenv) == "function" and getgenv()) or _G
+    env.NoturnoExt = env.NoturnoExt or { Entries = {}, Pending = {} }
+    -- { chave salva, título do controle } — sliders primeiro, toggles depois
+    local SAVE_MAP = {
+        { "HitboxSize", "Hitbox Size" },
+        { "KillAuraRange", "Kill Aura Range" },
+        { "AimAssist", "Aim Assist (só Murderer)" },
+        { "AutoShot", "Auto Shot (Murderer)" },
+        { "AutoGrab", "Auto Grab Gun" },
+        { "FloatShot", "🎯 Botão Flutuante Shot" },
+        { "FloatGrab", "🔫 Botão Flutuante Grab Gun" },
+        { "HitboxExpander", "Hitbox Expander" },
+        { "KillAura", "🩸 Kill Aura" },
+        { "AutoKill", "Auto Kill All" },
+        { "FloatKill", "🔪 Botão Flutuante Kill All" },
+    }
+    CombatExtEntry = {
+        Get = function()
+            local out = {}
+            for _, item in ipairs(SAVE_MAP) do out[item[1]] = CombatState[item[1]] end
+            return out
+        end,
+        Set = function(data)
+            if type(data) ~= "table" then return end
+            for _, item in ipairs(SAVE_MAP) do
+                local value = data[item[1]]
+                local control = ControlsByTitle[item[2]]
+                if control and value ~= nil and type(value) == type(CombatState[item[1]]) then
+                    pcall(control.Set, value)
+                end
+            end
+        end,
+    }
+    env.NoturnoExt.Entries["Combate"] = CombatExtEntry
+    local pending = env.NoturnoExt.Pending["Combate"]
+    if pending then
+        env.NoturnoExt.Pending["Combate"] = nil
+        pcall(CombatExtEntry.Set, pending)
+    end
+end
+
 -- ============================================================
 -- ✅ INJETA NO ABOUT
 -- ============================================================
@@ -1196,6 +1248,11 @@ end)
 -- ============================================================
 ScreenGui.AncestryChanged:Connect(function()
     if not ScreenGui.Parent then
+        do
+            local env = (type(getgenv) == "function" and getgenv()) or _G
+            local reg = env.NoturnoExt
+            if reg and reg.Entries["Combate"] == CombatExtEntry then reg.Entries["Combate"] = nil end
+        end
         CombatState.AimAssist = false
         CombatState.HitboxExpander = false
         CombatState.KillAura = false
