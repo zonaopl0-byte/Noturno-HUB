@@ -1,9 +1,13 @@
 --[[
     NOTURNO HUB - EXTENSÃO: ABA FARM
-     Versão: 1.0.8.9
-     Base: 1.0.8.8
+     Versão: 1.0.8.10
+     Base: 1.0.8.9
 
-     Novidades 1.0.8.9:
+     Novidades 1.0.8.10:
+       ✅ Configurações salvas/carregadas pela aba CONFIG do painel (v0.9.12+):
+          velocidade, distância segura, evitar assassino, reset com mochila cheia e Auto Farm
+
+     Herdado 1.0.8.9:
        ✅ Paleta "Noturno X-Men" (tema padrão do painel v0.9.9)
 
      Novidades 1.0.8.8 (integração com o painel v0.9.8):
@@ -28,7 +32,7 @@
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local EXT_VERSION = "1.0.8.9"
+local EXT_VERSION = "1.0.8.10"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -835,6 +839,9 @@ end
 -- ============================================================
 -- UI HELPERS
 -- ============================================================
+-- registro dos controles por título (usado pelo sistema de salvamento)
+local ControlsByTitle = {}
+
 local function AddHeader(parent, text, order)
     local lbl = Create("TextLabel", {
         Size = UDim2.new(1,0,0,20), BackgroundTransparency = 1,
@@ -903,6 +910,7 @@ local function AddToggle(parent, title, initial, callback, order)
         callback(newState)
     end)
     Register({ Type = "ToggleRow", Obj = row, Label = label, Track = track })
+    ControlsByTitle[title] = { Set = function(value) updateVisual(value); callback(value) end }
     return { Row = row, SetState = updateVisual }
 end
 
@@ -973,6 +981,7 @@ local function AddSlider(parent, title, setting, min, max, step, order)
         end
     end)
     Register({ Type = "Slider", Obj = frame, Label = label, Bar = bar })
+    ControlsByTitle[title] = { Set = Update }
     Update(FarmSettings[setting])
     return frame
 end
@@ -1091,6 +1100,44 @@ FarmUI.StatusLabel = Create("TextLabel", {
     LayoutOrder = 13,
 }, Col)
 Register({ Type = "Status", Obj = FarmUI.StatusLabel })
+
+-- ✅ REGISTRO NO SISTEMA DE SALVAMENTO DO PAINEL (aba CONFIG)
+local FarmExtEntry = nil
+do
+    local env = (type(getgenv) == "function" and getgenv()) or _G
+    env.NoturnoExt = env.NoturnoExt or { Entries = {}, Pending = {} }
+    -- { chave salva, título do controle } — sliders primeiro, toggles depois
+    local SAVE_MAP = {
+        { "FarmSpeed", "Velocidade do Farm" },
+        { "MurdererRadius", "Distância Segura" },
+        { "AvoidMurderer", "Evitar Assassino" },
+        { "ResetWhenFull", "Reset quando Mochila Cheia" },
+        { "AutoFarm", "Auto Farm Coins" },
+    }
+    FarmExtEntry = {
+        Get = function()
+            local out = {}
+            for _, item in ipairs(SAVE_MAP) do out[item[1]] = FarmSettings[item[1]] end
+            return out
+        end,
+        Set = function(data)
+            if type(data) ~= "table" then return end
+            for _, item in ipairs(SAVE_MAP) do
+                local value = data[item[1]]
+                local control = ControlsByTitle[item[2]]
+                if control and value ~= nil and type(value) == type(FarmSettings[item[1]]) then
+                    pcall(control.Set, value)
+                end
+            end
+        end,
+    }
+    env.NoturnoExt.Entries["Farm"] = FarmExtEntry
+    local pending = env.NoturnoExt.Pending["Farm"]
+    if pending then
+        env.NoturnoExt.Pending["Farm"] = nil
+        pcall(FarmExtEntry.Set, pending)
+    end
+end
 
 -- ============================================================
 -- SINAIS
@@ -1244,6 +1291,11 @@ end)
 local function Shutdown()
     if Dead then return end
     Dead = true
+    do
+        local env = (type(getgenv) == "function" and getgenv()) or _G
+        local reg = env.NoturnoExt
+        if reg and reg.Entries["Farm"] == FarmExtEntry then reg.Entries["Farm"] = nil end
+    end
     FarmSettings.AutoFarm = false
     StopFarm()
     StopFarmNoclip()
