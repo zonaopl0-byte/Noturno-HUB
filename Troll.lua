@@ -1,21 +1,27 @@
 --[[
     NOTURNO HUB - EXTENSÃO: ABA TROLL
-     Versão: 2.6.2
-     Base: v2.6.1
+     Versão: 2.6.3
+     Base: v2.6.2
 
-     Novidades v2.6.2:
-       ✅ Injeta versão no ABOUT automaticamente (Indicador 3)
-       ✅ NuclearLaunch verifica alvo antes de restaurar
-       ✅ FlingBusy resetado no unload
-       ✅ glueConn cancelado no unload
-       ✅ StopStick(syncToggle) sincroniza UI
-       ✅ SetFlingNoclip ignora partes de Tool
-       ✅ ApplySpectateCamera com task.wait(0.1)
-       ✅ DestroySpectateOverlay limpa AllUIElements
+     Novidades v2.6.3 (fling refeito com base no Mario Hub):
+       ✅ Fling = girar o SEU root (9e4 em Y) colado no alvo, igual ao Mario Hub
+       ✅ Removido o "modo nuclear" e as escritas de velocidade/spin no ALVO
+          (o servidor não replica isso; só atrapalhava)
+       ✅ Cola no alvo no Heartbeat (como o Mario Hub) e para se o alvo sumir
+       ✅ Stick pausa enquanto o fling roda (não briga mais pelo CFrame)
+       ✅ Fling protegido por pcall: nunca deixa FlingBusy travado
+       ✅ Botões renomeados: "Fling" e "Fling TODOS"
+
+     Herdado v2.6.2:
+       - Injeta versão no ABOUT automaticamente (Indicador 3)
+       - StopStick(syncToggle) sincroniza UI
+       - SetFlingNoclip ignora partes de Tool
+       - ApplySpectateCamera com task.wait(0.1)
+       - DestroySpectateOverlay limpa AllUIElements
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local EXT_VERSION = "2.6.2"
+local EXT_VERSION = "2.6.3"
 
 local SPOOF_TEXT = "Noturno HUB"
 local CHAT_FALLBACK_ENABLED = false
@@ -130,6 +136,10 @@ local SpectateState = {
 }
 
 local SpectateOverlay = {}
+
+-- Fling (declarados aqui para o Stick poder consultar)
+local FlingBusy = false
+local FlingAbort = false
 
 -- ABOUT
 local AboutCard = nil
@@ -421,6 +431,7 @@ local function StartStick(target)
 
     TrollState.StickConn = RunService.Heartbeat:Connect(function()
         if not TrollState.Stick then return end
+        if FlingBusy then return end -- ✅ pausa enquanto o fling controla o CFrame
         if not target or not target.Parent then
             StopStick(true)
             return
@@ -693,25 +704,18 @@ local function CreateSpectateOverlay()
 end
 
 -- ============================================================
--- FLING v2.2 (modo nuclear)
+-- FLING (baseado no Mario Hub)
+--
+-- Como funciona: o SEU root gira a 9e4 em Y e fica colado no root do alvo.
+-- Seu noclip é só local; no cliente do alvo a sua peça continua sólida,
+-- então a colisão com ela é o que arremessa o alvo. Nada é escrito no alvo.
 -- ============================================================
-local FLING_FORCE        = 450000
-local FLING_TIME         = 5.0
-local FLING_TARGET_PUSH  = 25000
-local FLING_TARGET_SPIN  = 180000
-local FLING_INJECT_EVERY = 3
+local FLING_FORCE = 9e4   -- rotação em Y (igual ao Mario Hub)
+local FLING_TIME  = 2.5   -- segundos por alvo (igual ao Mario Hub)
 
-local FLING_NUKE_ENABLED = true
-local FLING_NUKE_VEL     = 1000000
-local FLING_NUKE_SPIN    = 100000
-local FLING_NUKE_HOLD    = 5.0
-
-local FlingBusy = false
 local FlingSavedCollide = {}
 local FlingNoclipConn = nil
-local ActiveGlueConn = nil
 local ActiveSpin = nil
-local ActiveTargetSpin = nil
 
 local function SetFlingNoclip(enabled)
     if FlingNoclipConn then
@@ -739,165 +743,46 @@ local function SetFlingNoclip(enabled)
     end)
 end
 
-local function NuclearLaunch(target)
-    local targetRoot = GetRoot(target)
-    if not targetRoot or not targetRoot.Parent then return end
-
-    local targetChar = target.Character
-    local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
-    if not targetHum then return end
-
-    local savedState = targetHum:GetState()
-    local savedPlatformStand = targetHum.PlatformStand
-    local savedWalkSpeed = targetHum.WalkSpeed
-
-    pcall(function()
-        targetHum:SetStateEnabled(Enum.HumanoidStateType.Physics, true)
-        targetHum:ChangeState(Enum.HumanoidStateType.Physics)
-        targetHum.PlatformStand = true
-        targetHum.WalkSpeed = 0
-    end)
-
-    local bv = Instance.new("BodyVelocity")
-    bv.Name = "__TrollNukeVel"
-    bv.MaxForce = Vector3.new(1e12, 1e12, 1e12)
-    bv.P = 1e6
-    bv.Velocity = Vector3.new(0, FLING_NUKE_VEL, 0)
-    pcall(function() bv.Parent = targetRoot end)
-
-    local bav = Instance.new("BodyAngularVelocity")
-    bav.Name = "__TrollNukeSpin"
-    bav.MaxTorque = Vector3.new(1e12, 1e12, 1e12)
-    bav.P = 1e6
-    bav.AngularVelocity = Vector3.new(FLING_NUKE_SPIN, FLING_NUKE_SPIN, FLING_NUKE_SPIN)
-    pcall(function() bav.Parent = targetRoot end)
-
-    local started = os.clock()
-    local conn
-    conn = RunService.Heartbeat:Connect(function()
-        if os.clock() - started >= FLING_NUKE_HOLD then
-            if conn then conn:Disconnect() end
-            return
-        end
-        local currentRoot = GetRoot(target)
-        local currentHum = target.Character and target.Character:FindFirstChildOfClass("Humanoid")
-        if not currentRoot or not currentHum then return end
-        pcall(function()
-            currentRoot.AssemblyLinearVelocity = Vector3.new(0, FLING_NUKE_VEL, 0)
-            currentRoot.AssemblyAngularVelocity = Vector3.new(FLING_NUKE_SPIN, FLING_NUKE_SPIN, FLING_NUKE_SPIN)
-            if currentHum:GetState() ~= Enum.HumanoidStateType.Physics then
-                currentHum:ChangeState(Enum.HumanoidStateType.Physics)
-            end
-            if not currentHum.PlatformStand then
-                currentHum.PlatformStand = true
-            end
-            if bv.Parent ~= currentRoot then bv.Parent = currentRoot end
-            if bav.Parent ~= currentRoot then bav.Parent = currentRoot end
-        end)
-    end)
-
-    task.delay(FLING_NUKE_HOLD, function()
-        if bv and bv.Parent then bv:Destroy() end
-        if bav and bav.Parent then bav:Destroy() end
-        -- ✅ verifica se o alvo ainda existe antes de restaurar
-        local t = target
-        if not t or not t.Parent then return end
-        local currentChar = t.Character
-        if not currentChar then return end
-        local currentHum = currentChar:FindFirstChildOfClass("Humanoid")
-        if currentHum and currentHum.Parent then
-            pcall(function()
-                currentHum.PlatformStand = savedPlatformStand
-                currentHum.WalkSpeed = savedWalkSpeed
-                currentHum:ChangeState(savedState)
-            end)
-        end
-    end)
-end
-
 local function FlingPlayer(target, duration)
     if not target or target == LocalPlayer then return false end
     if FlingBusy then return false end
     local root = GetRoot()
-    if not root then return false end
+    local targetRoot = GetRoot(target)
+    if not root or not targetRoot then return false end
 
     FlingBusy = true
+    FlingAbort = false
     duration = duration or FLING_TIME
     local home = root.CFrame
 
-    ActiveSpin = Instance.new("BodyAngularVelocity")
-    ActiveSpin.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-    ActiveSpin.AngularVelocity = Vector3.new(FLING_FORCE * 0.3, FLING_FORCE, FLING_FORCE * 0.3)
-    ActiveSpin.Parent = root
-
-    ActiveTargetSpin = Instance.new("BodyAngularVelocity")
-    ActiveTargetSpin.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
-    ActiveTargetSpin.AngularVelocity = Vector3.zero
+    local spin = Instance.new("BodyAngularVelocity")
+    spin.Name = "__TrollFlingSpin"
+    spin.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+    spin.AngularVelocity = Vector3.new(0, FLING_FORCE, 0)
+    spin.Parent = root
+    ActiveSpin = spin
 
     SetFlingNoclip(true)
 
-    local started = os.clock()
-    local frameCount = 0
-
-    ActiveGlueConn = RunService.Stepped:Connect(function()
-        if not root.Parent then return end
-        if os.clock() - started >= duration then return end
-        local currentTarget = GetRoot(target)
-        if not currentTarget then return end
-        root.CFrame = currentTarget.CFrame
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = ActiveSpin.AngularVelocity
-
-        if ActiveTargetSpin.Parent ~= currentTarget then
-            ActiveTargetSpin.Parent = currentTarget
-        end
-
-        frameCount = frameCount + 1
-        if frameCount % FLING_INJECT_EVERY == 0 then
-            pcall(function()
-                currentTarget.AssemblyLinearVelocity = Vector3.new(
-                    math.random(-FLING_TARGET_PUSH, FLING_TARGET_PUSH),
-                    FLING_TARGET_PUSH * 2,
-                    math.random(-FLING_TARGET_PUSH, FLING_TARGET_PUSH)
-                )
-                currentTarget.AssemblyAngularVelocity = Vector3.new(
-                    math.random(-FLING_TARGET_SPIN, FLING_TARGET_SPIN),
-                    FLING_TARGET_SPIN,
-                    math.random(-FLING_TARGET_SPIN, FLING_TARGET_SPIN)
-                )
-            end)
-            if ActiveTargetSpin.Parent then
-                ActiveTargetSpin.AngularVelocity = Vector3.new(
-                    FLING_TARGET_SPIN, FLING_TARGET_SPIN, FLING_TARGET_SPIN
-                )
+    -- pcall: qualquer erro cai direto na limpeza abaixo (FlingBusy nunca trava)
+    local ok, err = pcall(function()
+        local started = os.clock()
+        while not FlingAbort and os.clock() - started < duration do
+            local currentTarget = GetRoot(target)
+            if not currentTarget or not root.Parent then
+                break
             end
+            root.CFrame = currentTarget.CFrame
+            root.AssemblyLinearVelocity = Vector3.zero
+            RunService.Heartbeat:Wait()
         end
     end)
-
-    task.wait(duration)
-
-    if ActiveGlueConn then ActiveGlueConn:Disconnect(); ActiveGlueConn = nil end
-    if ActiveSpin then ActiveSpin:Destroy(); ActiveSpin = nil end
-    if ActiveTargetSpin and ActiveTargetSpin.Parent then ActiveTargetSpin:Destroy() end
-    ActiveTargetSpin = nil
-
-    if FLING_NUKE_ENABLED then
-        NuclearLaunch(target)
-    else
-        local finalTarget = GetRoot(target)
-        if finalTarget and finalTarget.Parent then
-            pcall(function()
-                finalTarget.AssemblyLinearVelocity = Vector3.new(
-                    math.random(-8000, 8000), 50000, math.random(-8000, 8000)
-                )
-                finalTarget.AssemblyAngularVelocity = Vector3.new(
-                    math.random(-200000, 200000),
-                    math.random(-200000, 200000),
-                    math.random(-200000, 200000)
-                )
-            end)
-        end
+    if not ok then
+        warn("[Troll] Erro no fling: " .. tostring(err))
     end
+
+    if spin.Parent then pcall(function() spin:Destroy() end) end
+    ActiveSpin = nil
 
     if root.Parent then
         root.AssemblyAngularVelocity = Vector3.zero
@@ -906,7 +791,7 @@ local function FlingPlayer(target, duration)
     end
     SetFlingNoclip(false)
     FlingBusy = false
-    return true
+    return ok
 end
 
 -- ============================================================
@@ -1140,14 +1025,14 @@ SpectateState.Toggle = AddToggle(Col, "👁 Spectate (botões flutuantes)", fals
 end, 9)
 
 -- ============================================================
--- BOTÕES DE NUKE
+-- BOTÕES DE FLING
 -- ============================================================
-local NukeTodosArmed = false
-local NukeTodosTimer = nil
-local NUKE_TODOS_CONFIRM_TIME = 3
+local FlingTodosArmed = false
+local FlingTodosTimer = nil
+local FLING_TODOS_CONFIRM_TIME = 3
 
 AddButtonRow(Col, {
-    { Text = "☢️ Nuke (infinito)", Callback = function()
+    { Text = "💫 Fling", Callback = function()
         if not SelectedPlayer then
             warn("[Troll] Selecione um jogador primeiro.")
             return
@@ -1155,35 +1040,36 @@ AddButtonRow(Col, {
         task.spawn(function() FlingPlayer(SelectedPlayer) end)
     end },
 
-    { Text = "☢️ Nuke TODOS", Callback = function(btn)
-        if NukeTodosArmed then
-            NukeTodosArmed = false
-            if NukeTodosTimer then pcall(task.cancel, NukeTodosTimer); NukeTodosTimer = nil end
+    { Text = "💫 Fling TODOS", Callback = function(btn)
+        if FlingTodosArmed then
+            FlingTodosArmed = false
+            if FlingTodosTimer then pcall(task.cancel, FlingTodosTimer); FlingTodosTimer = nil end
             if btn and btn.Parent then
-                btn.Text = "☢️ Nuke TODOS"
+                btn.Text = "💫 Fling TODOS"
                 pcall(function() btn.BackgroundColor3 = Theme.Button end)
             end
             task.spawn(function()
                 for _, p in ipairs(Players:GetPlayers()) do
-                    if p ~= LocalPlayer then
-                        pcall(FlingPlayer, p, 1.2)
+                    if FlingAbort then break end
+                    if p ~= LocalPlayer and GetRoot(p) then
+                        FlingPlayer(p)
                         task.wait(0.15)
                     end
                 end
             end)
             return
         end
-        NukeTodosArmed = true
+        FlingTodosArmed = true
         if btn and btn.Parent then
-            btn.Text = "⚠️ CONFIRMAR? (" .. NUKE_TODOS_CONFIRM_TIME .. "s)"
+            btn.Text = "⚠️ CONFIRMAR? (" .. FLING_TODOS_CONFIRM_TIME .. "s)"
             pcall(function() btn.BackgroundColor3 = Color3.fromRGB(200, 40, 40) end)
         end
-        if NukeTodosTimer then pcall(task.cancel, NukeTodosTimer) end
-        NukeTodosTimer = task.delay(NUKE_TODOS_CONFIRM_TIME, function()
-            NukeTodosArmed = false
-            NukeTodosTimer = nil
+        if FlingTodosTimer then pcall(task.cancel, FlingTodosTimer) end
+        FlingTodosTimer = task.delay(FLING_TODOS_CONFIRM_TIME, function()
+            FlingTodosArmed = false
+            FlingTodosTimer = nil
             if btn and btn.Parent then
-                btn.Text = "☢️ Nuke TODOS"
+                btn.Text = "💫 Fling TODOS"
                 pcall(function() btn.BackgroundColor3 = Theme.Button end)
             end
         end)
@@ -1282,18 +1168,17 @@ ScreenGui.AncestryChanged:Connect(function()
     if not ScreenGui.Parent then
         StopStick(false)
         StopSpectate(false)
-        SetFlingNoclip(false)
 
-        -- ✅ reseta flag de fling e cancela conexões pendentes
-        FlingBusy = false
-        if ActiveGlueConn then pcall(function() ActiveGlueConn:Disconnect() end); ActiveGlueConn = nil end
+        -- ✅ interrompe um fling em andamento (o loop faz a própria limpeza)
+        FlingAbort = true
         if ActiveSpin then pcall(function() ActiveSpin:Destroy() end); ActiveSpin = nil end
-        if ActiveTargetSpin then pcall(function() ActiveTargetSpin:Destroy() end); ActiveTargetSpin = nil end
+        SetFlingNoclip(false)
+        FlingBusy = false
 
         DestroySpectateOverlay()
 
-        if NukeTodosTimer then pcall(task.cancel, NukeTodosTimer); NukeTodosTimer = nil end
-        NukeTodosArmed = false
+        if FlingTodosTimer then pcall(task.cancel, FlingTodosTimer); FlingTodosTimer = nil end
+        FlingTodosArmed = false
 
         local char = LocalPlayer.Character
         if char then
@@ -1308,3 +1193,4 @@ end)
 
 print("[" .. HUB_NAME .. "] Extensão TROLL v" .. EXT_VERSION .. " | Tema: " .. CurrentThemeName)
 print("[About] Versão do Troll injetada automaticamente no Indicador 3")
+print("[Troll] Fling baseado no Mario Hub (spin " .. tostring(FLING_FORCE) .. ", " .. tostring(FLING_TIME) .. "s por alvo)")
