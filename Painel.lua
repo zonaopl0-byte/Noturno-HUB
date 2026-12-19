@@ -1,8 +1,26 @@
 --[[
     NOTURNO HUB - PAINEL PRINCIPAL
-    Versão: 0.9.8
+    Versão: 0.9.11
 
-    Alterações v0.9.8:
+    Alterações v0.9.11:
+    - Botão flutuante (minimizado) usa a imagem "XMen" (asset 97701108506534),
+      recortada em círculo com anel dourado; o "X" aparece só se a imagem não carregar
+    - Para trocar a imagem, mude FLOATING_IMAGE_ID dentro do bloco do botão flutuante
+
+    Herdado v0.9.10:
+    - Tela de carregamento usa a imagem "NightcrawlerXMenRoof" (asset 17550215416)
+      como fundo, com camada escura para o texto ficar legível
+    - Se o ID for de um Decal, a textura real é resolvida automaticamente
+    - Para trocar a imagem, mude LOADER_IMAGE_ID no topo
+
+    Herdado v0.9.9 (design "Noturno dos X-Men" / Nightcrawler):
+    - Novo tema padrão "Noturno X-Men": azul-índigo, uniforme vermelho e olhos amarelos
+    - Tela de carregamento com olhos amarelos piscando e fundo em degradê
+    - Header com emblema X, subtítulo e linha dourada; botão flutuante com X
+    - Degradê sutil no painel e no header
+    - Todos os temas antigos continuam disponíveis em CONFIG
+
+    Herdado v0.9.8:
     - Anti-Fling portado do Mario Hub
     - Contador de moedas usa emoji 💲
     - FIX: TpToMap não teleporta mais para o lobby / fora do mapa
@@ -11,7 +29,7 @@
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local HUB_VERSION = "0.9.8"
+local HUB_VERSION = "0.9.11"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -27,10 +45,12 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local Camera = workspace.CurrentCamera
 
 local DURACAO = 5
+local LOADER_IMAGE_ID = 17550215416 -- NightcrawlerXMenRoof (Creator Store)
 local FADE = 0.5
 
 -- ========== TEMAS ==========
 local Themes = {
+    ["Noturno X-Men"] = { Main = Color3.fromRGB(12,14,34), Header = Color3.fromRGB(120,24,44), Button = Color3.fromRGB(24,30,76), Track = Color3.fromRGB(54,66,150), Accent = Color3.fromRGB(255,208,48), Text = Color3.fromRGB(228,234,255) },
     Noturno = { Main = Color3.fromRGB(28,22,40), Header = Color3.fromRGB(58,38,92), Button = Color3.fromRGB(48,36,72), Track = Color3.fromRGB(90,70,130), Accent = Color3.fromRGB(160,120,255), Text = Color3.fromRGB(235,225,255) },
     Neon = { Main = Color3.fromRGB(20,14,30), Header = Color3.fromRGB(120,60,200), Button = Color3.fromRGB(60,30,100), Track = Color3.fromRGB(180,120,255), Accent = Color3.fromRGB(220,140,255), Text = Color3.fromRGB(245,235,255) },
     Midnight = { Main = Color3.fromRGB(18,18,36), Header = Color3.fromRGB(40,40,90), Button = Color3.fromRGB(35,35,70), Track = Color3.fromRGB(70,70,130), Accent = Color3.fromRGB(120,140,255), Text = Color3.fromRGB(225,230,255) },
@@ -41,8 +61,8 @@ local Themes = {
     Valentine = { Main = Color3.fromRGB(45,5,25), Header = Color3.fromRGB(120,20,60), Button = Color3.fromRGB(70,10,40), Track = Color3.fromRGB(180,40,90), Accent = Color3.fromRGB(255,105,180), Text = Color3.fromRGB(255,210,230) }
 }
 
-local CurrentTheme = "Noturno"
-local ThemePreviews = { Noturno = Color3.fromRGB(160,120,255), Neon = Color3.fromRGB(220,140,255), Midnight = Color3.fromRGB(120,140,255), Void = Color3.fromRGB(150,100,255), ["Blood Moon"] = Color3.fromRGB(255,10,10), Christmas = Color3.fromRGB(255,50,50), Halloween = Color3.fromRGB(255,120,0), Valentine = Color3.fromRGB(255,105,180) }
+local CurrentTheme = "Noturno X-Men"
+local ThemePreviews = { ["Noturno X-Men"] = Color3.fromRGB(255,208,48), Noturno = Color3.fromRGB(160,120,255), Neon = Color3.fromRGB(220,140,255), Midnight = Color3.fromRGB(120,140,255), Void = Color3.fromRGB(150,100,255), ["Blood Moon"] = Color3.fromRGB(255,10,10), Christmas = Color3.fromRGB(255,50,50), Halloween = Color3.fromRGB(255,120,0), Valentine = Color3.fromRGB(255,105,180) }
 
 -- ========== SETTINGS ==========
 local Settings = {
@@ -83,6 +103,9 @@ local SavedWaypoint = nil
 local ToggleButtons = {}
 local ResetAllToggles = nil
 
+-- elementos do header que acompanham o tema (uma tabela só, para poupar locals)
+local HeaderUI = {}
+
 -- ========== UTIL ==========
 local function Create(className, properties, parent)
     local obj = Instance.new(className)
@@ -97,15 +120,40 @@ local oldLoader = PlayerGui:FindFirstChild("NoturnoLoader")
 if oldLoader then oldLoader:Destroy() end
 
 -- ============================================================
--- TELA DE CARREGAMENTO
+-- TELA DE CARREGAMENTO (Noturno / Nightcrawler)
 -- ============================================================
 local LoaderGui = Create("ScreenGui", { Name = "NoturnoLoader", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, PlayerGui)
-local bg = Create("Frame", { Name = "BG", Size = UDim2.fromScale(1,1), BackgroundColor3 = Color3.fromRGB(15,10,20), BorderSizePixel = 0 }, LoaderGui)
-Create("TextLabel", { Size = UDim2.new(1,0,0,60), Position = UDim2.new(0,0,0.5,-50), BackgroundTransparency = 1, Text = "🌙 " .. HUB_NAME, TextColor3 = Color3.fromRGB(160,120,255), TextSize = 36, Font = Enum.Font.GothamBold }, bg)
-Create("TextLabel", { Size = UDim2.new(1,0,0,30), Position = UDim2.new(0,0,0.5,10), BackgroundTransparency = 1, Text = "Carregando...", TextColor3 = Color3.fromRGB(235,225,255), TextSize = 18, Font = Enum.Font.Gotham }, bg)
-local barBg = Create("Frame", { Size = UDim2.new(0,300,0,12), Position = UDim2.new(0.5,-150,0.5,60), BackgroundColor3 = Color3.fromRGB(48,36,72), BorderSizePixel = 0 }, bg)
+local bg = Create("Frame", { Name = "BG", Size = UDim2.fromScale(1,1), BackgroundColor3 = Color3.new(1,1,1), BorderSizePixel = 0 }, LoaderGui)
+Create("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(5,6,18), Color3.fromRGB(30,22,78)) }, bg)
+
+-- imagem de fundo + camada escura (para o texto ficar legível)
+do
+local LoaderImage = Create("ImageLabel", { Name = "Art", Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Image = "rbxassetid://" .. LOADER_IMAGE_ID, ScaleType = Enum.ScaleType.Crop, ZIndex = 1 }, bg)
+Create("Frame", { Name = "Shade", Size = UDim2.fromScale(1,1), BackgroundColor3 = Color3.fromRGB(5,6,18), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 2 }, bg)
+
+-- se o ID for de um Decal/Texture, troca pela textura real (sem travar a tela)
+task.spawn(function()
+    local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. LOADER_IMAGE_ID) end)
+    local obj = ok and type(objs) == "table" and objs[1] or nil
+    if obj and LoaderImage.Parent then
+        local texture
+        if obj:IsA("Decal") or obj:IsA("Texture") then
+            texture = obj.Texture
+        elseif obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+            texture = obj.Image
+        end
+        if texture and texture ~= "" then LoaderImage.Image = texture end
+    end
+    if obj then pcall(function() obj:Destroy() end) end
+end)
+end
+
+Create("TextLabel", { Size = UDim2.new(1,0,0,60), Position = UDim2.new(0,0,0.5,-70), BackgroundTransparency = 1, Text = HUB_NAME, TextColor3 = Color3.fromRGB(255,208,48), TextSize = 38, Font = Enum.Font.GothamBlack, TextStrokeColor3 = Color3.new(0,0,0), TextStrokeTransparency = 0.35, ZIndex = 3 }, bg)
+Create("TextLabel", { Size = UDim2.new(1,0,0,20), Position = UDim2.new(0,0,0.5,-12), BackgroundTransparency = 1, Text = "X-MEN  •  NIGHTCRAWLER EDITION", TextColor3 = Color3.fromRGB(235,70,95), TextSize = 12, Font = Enum.Font.GothamBold, TextStrokeColor3 = Color3.new(0,0,0), TextStrokeTransparency = 0.35, ZIndex = 3 }, bg)
+Create("TextLabel", { Size = UDim2.new(1,0,0,30), Position = UDim2.new(0,0,0.5,14), BackgroundTransparency = 1, Text = "Carregando...", TextColor3 = Color3.fromRGB(228,234,255), TextSize = 18, Font = Enum.Font.Gotham, TextStrokeColor3 = Color3.new(0,0,0), TextStrokeTransparency = 0.35, ZIndex = 3 }, bg)
+local barBg = Create("Frame", { Size = UDim2.new(0,300,0,12), Position = UDim2.new(0.5,-150,0.5,60), BackgroundColor3 = Color3.fromRGB(24,30,76), BorderSizePixel = 0, ZIndex = 3 }, bg)
 Create("UICorner", { CornerRadius = UDim.new(1,0) }, barBg)
-local barFill = Create("Frame", { Size = UDim2.new(0,0,1,0), BackgroundColor3 = Color3.fromRGB(160,120,255), BorderSizePixel = 0 }, barBg)
+local barFill = Create("Frame", { Size = UDim2.new(0,0,1,0), BackgroundColor3 = Color3.fromRGB(255,208,48), BorderSizePixel = 0 }, barBg)
 Create("UICorner", { CornerRadius = UDim.new(1,0) }, barFill)
 TweenService:Create(barFill, TweenInfo.new(DURACAO,Enum.EasingStyle.Linear), {Size = UDim2.new(1,0,1,0)}):Play()
 
@@ -124,18 +172,63 @@ local Main = Create("Frame", {
 Create("UISizeConstraint", { MinSize = Vector2.new(320,350), MaxSize = Vector2.new(600,520) }, Main)
 Create("UICorner", { CornerRadius = UDim.new(0,14) }, Main)
 Create("UIStroke", { Color = Theme.Accent, Thickness = 1.5, Transparency = 0.55 }, Main)
+Create("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1,1,1), Color3.fromRGB(205,205,225)) }, Main)
 
 local Header = Create("Frame", { Name = "Header", Size = UDim2.new(1,0,0,58), BackgroundColor3 = Theme.Header, BorderSizePixel = 0, Active = true, ZIndex = 10 }, Main)
 Create("UICorner", { CornerRadius = UDim.new(0,14) }, Header)
+Create("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1,1,1), Color3.fromRGB(175,175,190)) }, Header)
 local DragBlock = Create("TextButton", { Name = "DragBlock", Size = UDim2.new(1,-100,1,0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 11 }, Header)
-Create("TextLabel", { Size = UDim2.new(1,-110,1,0), Position = UDim2.fromOffset(16,0), BackgroundTransparency = 1, Text = "🌙 " .. HUB_NAME, TextColor3 = Theme.Text, TextSize = 17, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, Header)
+
+-- emblema X + título + subtítulo + linha dourada
+HeaderUI.Emblem = Create("Frame", { Size = UDim2.fromOffset(34,34), Position = UDim2.fromOffset(12,12), BackgroundColor3 = Theme.Main, BorderSizePixel = 0, ZIndex = 12 }, Header)
+Create("UICorner", { CornerRadius = UDim.new(1,0) }, HeaderUI.Emblem)
+HeaderUI.EmblemStroke = Create("UIStroke", { Color = Theme.Accent, Thickness = 2, Transparency = 0.1 }, HeaderUI.Emblem)
+HeaderUI.EmblemText = Create("TextLabel", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Text = "X", TextColor3 = Theme.Accent, TextSize = 20, Font = Enum.Font.GothamBlack, ZIndex = 13 }, HeaderUI.Emblem)
+HeaderUI.Title = Create("TextLabel", { Size = UDim2.new(1,-150,0,24), Position = UDim2.fromOffset(56,8), BackgroundTransparency = 1, Text = HUB_NAME, TextColor3 = Theme.Text, TextSize = 17, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 12 }, Header)
+HeaderUI.Sub = Create("TextLabel", { Size = UDim2.new(1,-150,0,14), Position = UDim2.fromOffset(56,32), BackgroundTransparency = 1, Text = "X-MEN  •  NIGHTCRAWLER EDITION", TextColor3 = Theme.Accent, TextSize = 9, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 12 }, Header)
+HeaderUI.Line = Create("Frame", { Size = UDim2.new(1,-28,0,2), Position = UDim2.new(0,14,1,-3), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.4, BorderSizePixel = 0, ZIndex = 12 }, Header)
+
 local Minimize = Create("TextButton", { Size = UDim2.fromOffset(34,30), Position = UDim2.new(1,-84,0,14), BackgroundColor3 = Theme.Button, Text = "—", TextColor3 = Theme.Text, TextSize = 20, Font = Enum.Font.GothamBold, ZIndex = 13 }, Header)
 Create("UICorner", { CornerRadius = UDim.new(0,8) }, Minimize)
 local CloseBtn = Create("TextButton", { Size = UDim2.fromOffset(34,30), Position = UDim2.new(1,-46,0,14), BackgroundColor3 = Color3.fromRGB(180,50,70), Text = "✕", TextColor3 = Color3.new(1,1,1), TextSize = 18, Font = Enum.Font.GothamBold, ZIndex = 13 }, Header)
 Create("UICorner", { CornerRadius = UDim.new(0,8) }, CloseBtn)
-local Floating = Create("TextButton", { Name = "FloatingButton", Size = UDim2.fromOffset(45,45), AnchorPoint = Vector2.new(0.5,0), Position = UDim2.new(0.5,0,0,6), BackgroundColor3 = Theme.Header, Text = "🌙", TextSize = 24, TextColor3 = Theme.Text, Visible = false, Active = true, ZIndex = 50 }, ScreenGui)
+local Floating = Create("TextButton", { Name = "FloatingButton", Size = UDim2.fromOffset(45,45), AnchorPoint = Vector2.new(0.5,0), Position = UDim2.new(0.5,0,0,6), BackgroundColor3 = Theme.Header, Text = "X", TextSize = 24, TextColor3 = Theme.Accent, Font = Enum.Font.GothamBlack, Visible = false, Active = true, ZIndex = 50 }, ScreenGui)
 Create("UICorner", { CornerRadius = UDim.new(1,0) }, Floating)
-Create("UIStroke", { Color = Theme.Accent, Thickness = 1.5, Transparency = 0.4 }, Floating)
+Create("UIStroke", { Color = Theme.Accent, Thickness = 2, Transparency = 0.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, Floating)
+
+-- imagem do botão flutuante (asset "XMen") — o "X" do texto fica como reserva
+do
+    local FLOATING_IMAGE_ID = 97701108506534
+
+    local icon = Create("ImageLabel", {
+        Name = "Icon", Size = UDim2.fromScale(1,1), BackgroundTransparency = 1,
+        Image = "rbxassetid://" .. FLOATING_IMAGE_ID, ScaleType = Enum.ScaleType.Crop, ZIndex = 51
+    }, Floating)
+    Create("UICorner", { CornerRadius = UDim.new(1,0) }, icon)
+    pcall(function() icon.Interactable = false end) -- deixa o clique/arrasto passar para o botão
+
+    local function HideLetterWhenLoaded()
+        if icon.IsLoaded then Floating.Text = "" end
+    end
+    icon:GetPropertyChangedSignal("IsLoaded"):Connect(HideLetterWhenLoaded)
+    HideLetterWhenLoaded()
+
+    -- se o ID for de um Decal/Texture, troca pela textura real (sem travar)
+    task.spawn(function()
+        local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. FLOATING_IMAGE_ID) end)
+        local obj = ok and type(objs) == "table" and objs[1] or nil
+        if obj and icon.Parent then
+            local texture
+            if obj:IsA("Decal") or obj:IsA("Texture") then
+                texture = obj.Texture
+            elseif obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+                texture = obj.Image
+            end
+            if texture and texture ~= "" then icon.Image = texture end
+        end
+        if obj then pcall(function() obj:Destroy() end) end
+    end)
+end
 
 -- ========== CONTADOR DE MOEDAS ==========
 local CoinCounterFrame = Create("Frame", {
@@ -1339,7 +1432,7 @@ local function CreateVersionIndicator(index, layoutOrder)
             Size = UDim2.new(1,0,0,26),
             Position = UDim2.fromOffset(0,12),
             BackgroundTransparency = 1,
-            Text = "🌙 Painel HUB",
+            Text = "✖ Painel HUB",
             TextColor3 = Theme.Text,
             TextSize = 14,
             Font = Enum.Font.GothamBold,
@@ -1487,6 +1580,17 @@ ApplyTheme = function(name)
     Main.BackgroundColor3 = theme.Main; Header.BackgroundColor3 = theme.Header
     Floating.BackgroundColor3 = theme.Header; Sidebar.ScrollBarImageColor3 = theme.Header
     Minimize.BackgroundColor3 = theme.Button
+    Minimize.TextColor3 = theme.Text
+    Floating.TextColor3 = theme.Accent
+    local floatingStroke = Floating:FindFirstChildOfClass("UIStroke")
+    if floatingStroke then floatingStroke.Color = theme.Accent end
+    -- ✅ HEADER (emblema, título, subtítulo, linha)
+    if HeaderUI.Emblem then HeaderUI.Emblem.BackgroundColor3 = theme.Main end
+    if HeaderUI.EmblemStroke then HeaderUI.EmblemStroke.Color = theme.Accent end
+    if HeaderUI.EmblemText then HeaderUI.EmblemText.TextColor3 = theme.Accent end
+    if HeaderUI.Title then HeaderUI.Title.TextColor3 = theme.Text end
+    if HeaderUI.Sub then HeaderUI.Sub.TextColor3 = theme.Accent end
+    if HeaderUI.Line then HeaderUI.Line.BackgroundColor3 = theme.Accent end
     local mainStroke = Main:FindFirstChildOfClass("UIStroke")
     if mainStroke then mainStroke.Color = theme.Accent end
     for _,button in pairs(TabButtons) do
@@ -1560,7 +1664,7 @@ ThemeSelector = AddButton(ConfigRows, "Tema: " .. CurrentTheme .. "  ▼", funct
 ThemeOptions = Create("Frame", { Name = "ThemeOptions", Size = UDim2.new(1,-6,0,0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false }, ConfigRows)
 Create("UIListLayout", { Padding = UDim.new(0,5), SortOrder = Enum.SortOrder.LayoutOrder }, ThemeOptions)
 
-for _,themeName in ipairs({ "Noturno", "Neon", "Midnight", "Void", "Blood Moon", "Christmas", "Halloween", "Valentine" }) do
+for _,themeName in ipairs({ "Noturno X-Men", "Noturno", "Neon", "Midnight", "Void", "Blood Moon", "Christmas", "Halloween", "Valentine" }) do
     local option = AddButton(ThemeOptions,themeName,function() ApplyTheme(themeName); ThemeOptions.Visible = false end)
     option.Size = UDim2.new(1,0,0,29)
     local previewColor = ThemePreviews[themeName] or Color3.new(1,1,1)
@@ -1741,8 +1845,10 @@ local fadeTween = TweenService:Create(bg, TweenInfo.new(FADE,Enum.EasingStyle.Li
 for _,obj in ipairs(bg:GetDescendants()) do
     if obj:IsA("TextLabel") then TweenService:Create(obj, TweenInfo.new(FADE), {TextTransparency = 1}):Play() end
     if obj:IsA("Frame") then TweenService:Create(obj, TweenInfo.new(FADE), {BackgroundTransparency = 1}):Play() end
+    if obj:IsA("UIStroke") then TweenService:Create(obj, TweenInfo.new(FADE), {Transparency = 1}):Play() end
+    if obj:IsA("ImageLabel") then TweenService:Create(obj, TweenInfo.new(FADE), {ImageTransparency = 1}):Play() end
 end
 fadeTween:Play()
 fadeTween.Completed:Wait()
 LoaderGui:Destroy()
-print("[" .. HUB_NAME .. "] v" .. HUB_VERSION .. " carregado!")
+print("[" .. HUB_NAME .. "] v" .. HUB_VERSION .. " carregado! Tema: " .. CurrentTheme)
