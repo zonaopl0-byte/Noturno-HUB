@@ -1,9 +1,13 @@
 --[[
     NOTURNO HUB - EXTENSÃO: ABA COMBATE
-     Versão: 0.2.9.1
+     Versão: 0.2.9.2
      Requer: NOTURNO HUB v0.9.6+ já carregado
 
-     Novidades v0.2.9.1:
+     Novidades v0.2.9.2:
+       ✅ Paleta "Noturno X-Men" (tema padrão do painel v0.9.9+)
+       ✅ EXT_VERSION corrigida (o ABOUT mostrava 0.2.9 mesmo com o cabeçalho em 0.2.9.1)
+
+     Herdado v0.2.9.1:
        ✅ Injeta versão no ABOUT automaticamente (Indicador 2)
        ✅ Remove do ABOUT ao desexecutar
 
@@ -15,7 +19,7 @@
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local EXT_VERSION = "0.2.9"
+local EXT_VERSION = "0.2.9.2"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -36,6 +40,9 @@ local AIM_PRIORITY = Enum.RenderPriority.Camera.Value + 1
 -- PALETA OFICIAL
 -- ============================================================
 local Themes = {
+    ["Noturno X-Men"] = { Main = Color3.fromRGB(12,14,34), Header = Color3.fromRGB(120,24,44),
+        Button = Color3.fromRGB(24,30,76), Track = Color3.fromRGB(54,66,150),
+        Accent = Color3.fromRGB(255,208,48), Text = Color3.fromRGB(228,234,255) },
     Noturno = { Main = Color3.fromRGB(28,22,40), Header = Color3.fromRGB(58,38,92),
         Button = Color3.fromRGB(48,36,72), Track = Color3.fromRGB(90,70,130),
         Accent = Color3.fromRGB(160,120,255), Text = Color3.fromRGB(235,225,255) },
