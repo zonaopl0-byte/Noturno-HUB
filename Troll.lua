@@ -1,7 +1,10 @@
 --[[
     NOTURNO HUB - EXTENSÃO: ABA TROLL
-     Versão: 2.6.3
-     Base: v2.6.2
+     Versão: 2.6.4
+     Base: v2.6.3
+
+     Novidades v2.6.4:
+       ✅ Paleta "Noturno X-Men" (tema padrão do painel v0.9.9)
 
      Novidades v2.6.3 (fling refeito com base no Mario Hub):
        ✅ Fling = girar o SEU root (9e4 em Y) colado no alvo, igual ao Mario Hub
@@ -21,7 +24,7 @@
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local EXT_VERSION = "2.6.3"
+local EXT_VERSION = "2.6.4"
 
 local SPOOF_TEXT = "Noturno HUB"
 local CHAT_FALLBACK_ENABLED = false
@@ -37,6 +40,9 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 -- PALETA OFICIAL
 -- ============================================================
 local Themes = {
+    ["Noturno X-Men"] = { Main = Color3.fromRGB(12,14,34), Header = Color3.fromRGB(120,24,44),
+        Button = Color3.fromRGB(24,30,76), Track = Color3.fromRGB(54,66,150),
+        Accent = Color3.fromRGB(255,208,48), Text = Color3.fromRGB(228,234,255) },
     Noturno = { Main = Color3.fromRGB(28,22,40), Header = Color3.fromRGB(58,38,92),
         Button = Color3.fromRGB(48,36,72), Track = Color3.fromRGB(90,70,130),
         Accent = Color3.fromRGB(160,120,255), Text = Color3.fromRGB(235,225,255) },
