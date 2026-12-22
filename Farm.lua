@@ -1,9 +1,16 @@
 --[[
     NOTURNO HUB - EXTENSÃO: ABA FARM
-     Versão: 1.0.8.10
-     Base: 1.0.8.9
+     Versão: 1.0.8.11
+     Base: 1.0.8.10
 
-     Novidades 1.0.8.10:
+     Novidades 1.0.8.11 (detecção de "estou jogando" igual à do Mario Hub):
+       ✅ Só farma se o roster do servidor diz que VOCÊ está vivo nesta rodada
+          (entrou no meio da rodada = espera a próxima, em vez de voar até o mapa)
+       ✅ Morreu na rodada = não volta a farmar (antes respawnava no lobby e voava até o mapa)
+       ✅ Sem roster (remote ausente): exige ferramenta ou estar DENTRO da caixa do mapa
+       ✅ Status mostra o motivo ("você não está nesta rodada", "você morreu"...)
+
+     Herdado 1.0.8.10:
        ✅ Configurações salvas/carregadas pela aba CONFIG do painel (v0.9.12+):
           velocidade, distância segura, evitar assassino, reset com mochila cheia e Auto Farm
 
@@ -32,7 +39,7 @@
 ]]
 
 local HUB_NAME = "NOTURNO HUB"
-local EXT_VERSION = "1.0.8.10"
+local EXT_VERSION = "1.0.8.11"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -332,6 +339,7 @@ local FARM = {
     TargetTimeout = 6,    -- alvo preso há mais que isso é ignorado
     SafetyRecheck = 0.4,  -- reavalia o assassino a cada X segundos
     EndedBlock = 10,      -- segundos que "round encerrado" bloqueia o farm
+    RosterEvery = 1,      -- segundos entre consultas ao roster (quem está jogando)
 }
 local LOBBY_NAME = "RegularLobby"
 
@@ -393,26 +401,52 @@ local function HasRoundTool()
     return hasKnife or hasGun
 end
 
-local function IsNearMap(root)
+-- dentro da caixa do mapa (margem pequena) — só é usado se o roster não estiver disponível
+local function IsInsideMap(root)
     local map = GetMap()
     if not map then return false end
-    local ok, cframe, size = pcall(function() return map:GetBoundingBox() end)
-    local mapCFrame, mapSize
-    if ok and typeof(cframe) == "CFrame" and typeof(size) == "Vector3" then
-        mapCFrame, mapSize = cframe, size
-    else
-        local primary = map.PrimaryPart or map:FindFirstChildWhichIsA("BasePart", true)
-        if not primary then return false end
-        mapCFrame = primary.CFrame
-        mapSize = Vector3.new(200, 200, 200)
-    end
-    local dist = (root.Position - mapCFrame.Position).Magnitude
-    local radius = math.max(mapSize.X, mapSize.Y, mapSize.Z) / 2
-    return dist < radius + 100
+    local ok, cf, size = pcall(function() return map:GetBoundingBox() end)
+    if not ok or typeof(cf) ~= "CFrame" or typeof(size) ~= "Vector3" then return false end
+    local rel = cf:PointToObjectSpace(root.Position)
+    return math.abs(rel.X) <= size.X / 2 + 15
+        and math.abs(rel.Y) <= size.Y / 2 + 40
+        and math.abs(rel.Z) <= size.Z / 2 + 15
 end
 
 local RoundActive = nil
 local RoundEndedAt = 0
+local DiedThisRound = false
+
+-- roster do servidor: quem está jogando esta rodada (mesma fonte do Mario Hub)
+local Roster = {}
+local RosterValid = false
+local RosterFetchedAt = 0
+local RosterBusy = false
+local RosterBusyAt = 0
+
+local function RefreshRoster(force)
+    if RosterBusy and os.clock() - RosterBusyAt < 5 then return end
+    if not force and os.clock() - RosterFetchedAt < FARM.RosterEvery then return end
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local gameplay = remotes and remotes:FindFirstChild("Gameplay")
+    local rf = gameplay and gameplay:FindFirstChild("GetCurrentPlayerData")
+    if not rf or not rf:IsA("RemoteFunction") then return end
+    RosterBusy = true
+    RosterBusyAt = os.clock()
+    RosterFetchedAt = os.clock()
+    task.spawn(function()
+        local ok, roster = pcall(function() return rf:InvokeServer() end)
+        if ok and type(roster) == "table" then
+            Roster = roster
+            RosterValid = true
+        end
+        RosterBusy = false
+    end)
+end
+
+local function MyRosterEntry()
+    return Roster[LocalPlayer.Name] or Roster[LocalPlayer.UserId] or Roster[tostring(LocalPlayer.UserId)]
+end
 
 local function IsInActiveRound()
     local hum = GetHumanoid()
@@ -423,22 +457,33 @@ local function IsInActiveRound()
     if not root then
         return false, "sem personagem"
     end
-    local container = GetCoinContainer()
-    if not container then
+    if not GetCoinContainer() then
         return false, "fora de partida"
     end
     -- "round encerrado" só bloqueia por alguns segundos (evita travar para sempre)
     if RoundActive == false and os.clock() - RoundEndedAt < FARM.EndedBlock then
         return false, "round encerrado"
     end
-    if RoundActive == true then
-        return true, "em partida"
+    if DiedThisRound then
+        return false, "você morreu — aguardando a próxima rodada"
     end
+    -- fonte principal: o servidor diz se VOCÊ está vivo nesta rodada
+    if RosterValid then
+        local entry = MyRosterEntry()
+        if entry and not entry.Dead then
+            return true, "em partida"
+        end
+        if entry and entry.Dead then
+            return false, "você está morto nesta rodada"
+        end
+        return false, "você não está nesta rodada (aguardando a próxima)"
+    end
+    -- sem roster: precisa ter ferramenta da rodada ou estar DENTRO do mapa
     if HasRoundTool() then
         return true, "em partida (tem ferramenta)"
     end
-    if IsNearMap(root) then
-        return true, "em partida (perto do mapa)"
+    if IsInsideMap(root) then
+        return true, "em partida (dentro do mapa)"
     end
     return false, "aguardando início da rodada"
 end
@@ -591,6 +636,7 @@ local function ResetBag()
     FarmState.DeadButKeptBag = false
     FarmState.Skipped = {}
     FarmState.UsesVisual = false
+    DiedThisRound = false
     UpdateBagDisplay()
 end
 
@@ -1164,6 +1210,7 @@ end
 
 local function OnRoundReset()
     ResetBag()
+    RefreshRoster(true)
     FarmState.InRound = true
     StopFarm()
     if FarmSettings.AutoFarm then
@@ -1187,6 +1234,7 @@ if RoundStart and RoundStart:IsA("BaseRemoteEvent") then
     TrackConn(RoundStart.OnClientEvent:Connect(function()
         RoundActive = true
         ResetBag()
+        RefreshRoster(true)
         FarmState.InRound = true
         FarmState.ResetUsedThisRound = false
         FarmState.StealCount = 0
@@ -1198,6 +1246,7 @@ if RoundEnd and RoundEnd:IsA("BaseRemoteEvent") then
     TrackConn(RoundEnd.OnClientEvent:Connect(function()
         RoundActive = false
         RoundEndedAt = os.clock()
+        Roster = {}
         FarmState.InRound = false
         StopFarm()
         ResetBag()
@@ -1206,7 +1255,19 @@ if RoundEnd and RoundEnd:IsA("BaseRemoteEvent") then
 end
 
 -- Morrer NA PARTIDA não reseta a mochila
-TrackConn(LocalPlayer.CharacterAdded:Connect(function()
+-- morreu DURANTE a rodada = não volta a farmar até a próxima
+local function WatchDeath(char)
+    local hum = char and (char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5))
+    if hum then
+        TrackConn(hum.Died:Connect(function()
+            if FarmState.InRound then DiedThisRound = true end
+        end))
+    end
+end
+if LocalPlayer.Character then task.spawn(WatchDeath, LocalPlayer.Character) end
+
+TrackConn(LocalPlayer.CharacterAdded:Connect(function(char)
+    task.spawn(WatchDeath, char)
     StopFarmNoclip()
     if FarmState.InRound and FarmState.BagCurrent > 0 then
         FarmState.DeadButKeptBag = true
@@ -1233,6 +1294,9 @@ task.spawn(function()
         -- sem mapa carregado = rodada acabou de vez; libera a detecção da próxima
         if not GetMap() then
             RoundActive = nil
+            Roster = {} -- sem mapa = sem rodada
+        else
+            RefreshRoster(false)
         end
         if FarmSettings.AutoFarm and not FarmState.Conn then
             local inRound = IsInActiveRound()
